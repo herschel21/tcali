@@ -336,6 +336,30 @@ you have never met. It needs the People API enabled, an extra scope
 (`directory.readonly` / `contacts.readonly`) and a fresh sign-in for
 everyone.
 
+## Planned: names in quick add (parked 2026-12-22)
+
+Today `a` sends the sentence unchanged to Google's `events/quickAdd`, which
+works out only the time and the title. Names stay in the title, and guests
+are never added. The plan:
+
+- **Match.** While you type, match the words after "with" ("with Sam,
+  Priya and Ravi") against `App.people`: whole first names, full names or
+  group names, never a word's prefix (so "Budget" never matches "Bud").
+  On a tie, the person you meet most wins.
+- **Preview.** Show a line under the box: "Guests: Sam Patel
+  (sam.patel@…), …".
+- **Save.** On Enter, `quickAdd` exactly as today, then `update_event`
+  (patch) the created event with the matched guests. If that second step
+  fails, the event stays without guests and the status says so (`e` adds
+  them).
+
+Open questions for the user:
+
+- Should guests get an invitation email at once (the new-event form's
+  default), or should quick add stay quiet?
+- Should unknown names be guessed onto your domain (a wrong guess emails a
+  stranger), or left in the title?
+
 ## Conventions
 
 - UI code never calls the API; new API calls → method on `CalendarBackend`
