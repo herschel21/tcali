@@ -1,0 +1,934 @@
+% TCALI User Guide
+%
+% Build (from this folder):   latexmk -lualatex tcali-manual.tex
+% Needs LuaLaTeX (TeX Live 2023 or later) and the DejaVu fonts (in TeX Live).
+% The screens in screens/*.txt are real TCALI output, rendered with demo data.
+
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------- settings --
+% Where people get the source code. Change this before sending the guide out.
+\newcommand{\repourl}{<repository-url>}
+\newcommand{\tcaliversion}{0.3.0}
+
+% ------------------------------------------------------------------ fonts --
+\usepackage{fontspec}
+\setmainfont{Fira Sans}[
+  UprightFont = *-Light, BoldFont = *-SemiBold,
+  ItalicFont = *-Light Italic, BoldItalicFont = *-SemiBold Italic]
+\setsansfont{Fira Sans}[
+  UprightFont = *-Regular, BoldFont = *-SemiBold,
+  ItalicFont = *-Italic, BoldItalicFont = *-SemiBold Italic]
+\setmonofont{DejaVu Sans Mono}[Scale=0.88]
+\newfontfamily\screenfont{DejaVu Sans Mono}
+\newfontfamily\symfont{DejaVu Sans}
+\newcommand{\sym}[1]{{\symfont #1}}
+
+% ----------------------------------------------------------------- layout --
+\usepackage[a4paper, margin=25mm, headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage[shortlabels]{enumitem}
+\usepackage{fancyvrb}
+\usepackage{fvextra}
+\usepackage[most]{tcolorbox}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\usepackage{bookmark}
+\usepackage[section]{placeins}  % a figure never drifts into the next section
+\usepackage[titles]{tocloft}
+\setlength{\cftbeforesecskip}{0.45em}
+\setlength{\cftbeforesubsecskip}{0.05em}
+\renewcommand{\cftsecfont}{\sffamily\bfseries\color{ink}}
+\renewcommand{\cftsecpagefont}{\sffamily\bfseries\color{ink}}
+\setcounter{tocdepth}{2}
+
+\definecolor{ink}{HTML}{1F2430}
+\definecolor{accent}{HTML}{2F6FDB}
+\definecolor{accentsoft}{HTML}{E8F0FD}
+\definecolor{muted}{HTML}{5C6370}
+\definecolor{rule}{HTML}{D5D9E0}
+\definecolor{termbg}{HTML}{0D1220}  % TCALI's own background
+\definecolor{termfg}{HTML}{DBE2F0}  % and text colour
+\definecolor{coverbg}{HTML}{161C2E}
+\definecolor{tipc}{HTML}{2E8B57}
+\definecolor{tipbg}{HTML}{EAF6EF}
+\definecolor{warnc}{HTML}{C9771A}
+\definecolor{warnbg}{HTML}{FDF3E6}
+\definecolor{keybg}{HTML}{F4F5F7}
+\definecolor{keyframe}{HTML}{B9BEC7}
+
+\color{ink}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlist{itemsep=0.25em, topsep=0.3em, parsep=0pt}
+\renewcommand{\arraystretch}{1.25}
+
+\hypersetup{
+  colorlinks=true, linkcolor=accent, urlcolor=accent,
+  pdftitle={TCALI User Guide},
+  pdfsubject={A keyboard-driven terminal calendar for Google Calendar},
+}
+
+% Headings
+% A section heading needs room for some text under it, or starts a new page.
+\usepackage{needspace}
+\titleformat{\section}{\needspace{9\baselineskip}\sffamily\Large\bfseries\color{ink}}
+  {\color{accent}\thesection}{0.8em}{}[\vspace{-0.4em}{\color{rule}\titlerule[0.6pt]}]
+\titleformat{\subsection}{\sffamily\large\bfseries\color{ink}}{\color{accent}\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\sffamily\normalsize\bfseries\color{ink}}{}{0em}{}
+\titlespacing*{\section}{0pt}{1.6em}{0.9em}
+\titlespacing*{\subsection}{0pt}{1.2em}{0.4em}
+\titlespacing*{\subsubsection}{0pt}{0.9em}{0.2em}
+
+% Page style
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[L]{\small\color{muted}TCALI User Guide}
+\fancyhead[R]{\small\color{muted}\nouppercase{\rightmark}}
+\fancyfoot[C]{\small\color{muted}\thepage}
+% \rightmark is the first mark on the page: the section the page starts in.
+\renewcommand{\sectionmark}[1]{\markboth{#1}{#1}}
+\renewcommand{\subsectionmark}[1]{}
+
+% ------------------------------------------------------------------ macros --
+% A key on the keyboard.
+\newtcbox{\key}{on line, boxrule=0.45pt, arc=1.6pt, colback=keybg,
+  colframe=keyframe, left=2.2pt, right=2.2pt, top=0.6pt, bottom=0.6pt,
+  boxsep=0pt, fontupper=\ttfamily\small}
+% A file or folder name, a setting, or something you type.
+\newcommand{\file}[1]{\texttt{#1}}
+\newcommand{\typed}[1]{\texttt{\color{accent!70!black}#1}}
+% Text TCALI shows on screen.
+\newcommand{\shown}[1]{\textsf{\itshape ``#1''}}
+\newcommand{\ra}{\,\sym{→}\,}
+
+% Callout boxes.
+\newtcolorbox{tip}[1][Tip]{enhanced, breakable, colback=tipbg, colframe=tipc,
+  boxrule=0pt, leftrule=3pt, arc=0pt, outer arc=0pt, left=8pt, right=8pt,
+  top=5pt, bottom=5pt, before skip=0.8em, after skip=0.8em,
+  fontupper=\small, title={#1}, attach title to upper={\quad},
+  coltitle=tipc, fonttitle=\sffamily\bfseries\small}
+\newtcolorbox{warning}[1][Note]{enhanced, breakable, colback=warnbg, colframe=warnc,
+  boxrule=0pt, leftrule=3pt, arc=0pt, outer arc=0pt, left=8pt, right=8pt,
+  top=5pt, bottom=5pt, before skip=0.8em, after skip=0.8em,
+  fontupper=\small, title={#1}, attach title to upper={\quad},
+  coltitle=warnc, fonttitle=\sffamily\bfseries\small}
+
+% Commands to type in a shell.
+\newtcolorbox{shell}{enhanced, colback=keybg, colframe=rule, boxrule=0.5pt,
+  arc=2pt, left=8pt, right=8pt, top=3pt, bottom=3pt,
+  before skip=0.6em, after skip=0.8em}
+\fvset{fontsize=\small, formatcom=\color{ink}}
+
+% A terminal screen captured from TCALI (100 columns wide).
+\newtcolorbox{terminal}{enhanced, colback=termbg, colframe=termbg,
+  arc=3pt, boxrule=0pt, left=7pt, right=7pt, top=6pt, bottom=6pt,
+  before skip=0.8em, after skip=0.3em,
+  title={\textcolor{red!70!termbg}{\sym{●}}\,\textcolor{orange!80!termbg}{\sym{●}}%
+    \,\textcolor{green!60!termbg}{\sym{●}}\hfill
+    {\sffamily\scriptsize tcali}\hfill\phantom{\sym{●●●}}},
+  coltitle=termfg!65!termbg, colbacktitle=termbg!88!white,
+  toptitle=1pt, bottomtitle=1pt, fonttitle=\scriptsize}
+% The screens (screens/*.tex) are one \hbox per terminal row, coloured runs
+% of text. Every run carries a strut exactly one row tall, so backgrounds
+% touch and box-drawing lines join.
+% (Fixed sizes: \offinterlineskip below sets \baselineskip to -1000pt.)
+\newcommand{\tstrut}{\rule[-2.25pt]{0pt}{8.25pt}}% rows overlap 0.2pt: no seams
+\newcommand{\tstrike}[1]{\sbox0{#1}\rlap{\usebox0}\rule[0.28em]{\wd0}{0.45pt}}
+\newcommand{\tunder}[1]{\sbox0{#1}\rlap{\usebox0}\rule[-0.18em]{\wd0}{0.45pt}}
+\newcommand{\screenbody}[1]{{%
+  \screenfont\fontsize{6.9}{8.05}\selectfont
+  \setlength{\fboxsep}{0pt}\offinterlineskip\color{termfg}%
+  \input{screens/#1.tex}}}
+\newcommand{\screen}[2]{%
+  \begin{figure}[!htbp]
+  \begin{terminal}
+  \screenbody{#1}
+  \end{terminal}
+  \caption{#2}\label{fig:#1}
+  \end{figure}}
+\usepackage{caption}
+\captionsetup{font={small,color=muted}, labelfont={bf,color=ink}, skip=4pt}
+
+% Key tables: key | what it does.
+% (tabularx inside an environment must be written \tabularx ... \endtabularx,
+% and no other environment may start in between: tabularx scans for the end
+% of the current one.)
+\newenvironment{keys}[1][\textbf{Key} & \textbf{What it does}]
+  {\par\smallskip\noindent\small
+   \tabularx{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.31\linewidth}X@{}}
+   \toprule #1 \\ \midrule}
+  {\bottomrule\endtabularx\par\medskip}
+
+% ====================================================================== %
+\begin{document}
+
+% ------------------------------------------------------------ title page --
+\begin{titlepage}
+  \newgeometry{margin=25mm}
+  \pagecolor{coverbg}\color{termfg}
+  \vspace*{40mm}
+  {\sffamily\fontsize{54}{58}\selectfont\bfseries TCALI\par}
+  \vspace{6mm}
+  {\sffamily\Large Google Calendar in your terminal\par}
+  \vspace{3mm}
+  {\color{termfg!70!coverbg}\large User Guide \textperiodcentered{} version \tcaliversion\par}
+  \vspace{18mm}
+  \begin{terminal}
+  \screenbody{day}
+  \end{terminal}
+  \vfill
+  {\color{termfg!70!coverbg}\small
+  A fast, keyboard-driven view of your Google Calendar: see your day, join
+  calls, answer invitations, create and change events, search, and find a
+  time that suits everyone, without leaving the terminal.\par}
+  \restoregeometry
+\end{titlepage}
+\nopagecolor\color{ink}
+
+\tableofcontents
+\clearpage
+
+% ====================================================================== %
+\section{About TCALI}
+
+TCALI is a terminal program for Google Calendar. It shows one day at a time,
+much like Google Calendar's day view, with a small month calendar and a
+seven-day strip beside it. Everything is done from the keyboard.
+
+With TCALI you can:
+\begin{itemize}
+  \item see your day at a glance: what is on now, what is next, and where the
+        gaps are;
+  \item join a Google Meet, Zoom, Teams or Webex call with one key;
+  \item accept, decline or say ``maybe'' to invitations;
+  \item create, edit and delete events, including repeating events, guests
+        and Google Meet links, typing times the way you say them
+        (\typed{tomorrow 3pm}, \typed{+30m});
+  \item search a year back and a year ahead;
+  \item list your free time, or find a time that suits you \emph{and} your
+        colleagues;
+  \item keep working from a saved copy when the network is down.
+\end{itemize}
+
+TCALI talks to Google directly from your computer. There is no TCALI server:
+your events and sign-in stay between your machine and Google
+(section~\ref{sec:files}).
+
+\subsection{What you need}
+
+\begin{itemize}
+  \item \textbf{Linux or macOS.} TCALI is built and tested on both; Windows
+        is not tested.
+  \item \textbf{A terminal} at least 80 columns by 24 lines, with UTF-8 and a
+        font that has box-drawing characters (any modern terminal does).
+        True-colour support makes calendar colours show properly.
+  \item \textbf{Rust} 1.85 or newer, to build TCALI (section~\ref{sec:install}).
+  \item \textbf{A Google account} with Google Calendar, and access to the
+        Google Cloud Console to create a sign-in key, once
+        (section~\ref{sec:google}). Your organization may hand you that key
+        instead.
+\end{itemize}
+
+\subsection{Quick start}
+
+If you have used Rust and Google Cloud before, this is all there is to it:
+
+\begin{enumerate}
+  \item Build: \texttt{cargo build -{}-release}.
+  \item Create an OAuth client of type \emph{Desktop app}, with the Google
+        Calendar API enabled; download it as \file{credentials.json}.
+  \item Put \file{credentials.json} in a folder of your choice, and set
+        \texttt{TCALI\_DIR} to that folder.
+  \item Run \texttt{target/release/tcali}, sign in in the browser window
+        that opens, and you are in. Press \key{?} for every key.
+\end{enumerate}
+
+The rest of this guide goes through each step in detail, then through
+everything TCALI can do.
+
+% ====================================================================== %
+\section{Installing TCALI}\label{sec:install}
+
+\subsection{Install Rust}
+
+TCALI is written in Rust and is built from source. If you don't have Rust
+yet, install it with \emph{rustup}, the official installer:
+
+\begin{shell}
+\begin{Verbatim}
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+\end{Verbatim}
+\end{shell}
+
+Open a new terminal afterwards and check it with \texttt{cargo -{}-version}.
+If you already have Rust, \texttt{rustup update} brings it up to date.
+
+\subsection{Get the code and build it}
+
+\begin{shell}
+\begin{Verbatim}[commandchars=\\\{\}]
+git clone \repourl tcali
+cd tcali
+cargo build --release
+\end{Verbatim}
+\end{shell}
+
+The first build downloads TCALI's libraries and takes a minute or two. The
+program is then at \file{target/release/tcali}. To run it from anywhere,
+copy it to a folder on your \texttt{PATH}, for example:
+
+\begin{shell}
+\begin{Verbatim}
+mkdir -p ~/.local/bin
+cp target/release/tcali ~/.local/bin/
+\end{Verbatim}
+\end{shell}
+
+Check it works with \texttt{tcali -{}-version}.
+
+\subsection{Choose the app folder}\label{sec:folder}
+
+TCALI keeps a few small files in one folder, the \emph{app folder}: your
+sign-in key, your sign-in token, your calendar choices, settings, and the
+saved copy of your events (all listed in section~\ref{sec:files}).
+
+By default the app folder is the folder you built TCALI in. It is better to
+choose a folder of your own, so you can delete or move the source code
+without losing your sign-in. Set the \texttt{TCALI\_DIR} environment variable
+in your shell's start-up file (\file{\string~/.bashrc}, \file{\string~/.zshrc}, \ldots):
+
+\begin{shell}
+\begin{Verbatim}
+export TCALI_DIR="$HOME/.config/tcali"
+\end{Verbatim}
+\end{shell}
+
+and create it once with \texttt{mkdir -p \string~/.config/tcali}. Every example in this
+guide assumes the app folder is set up this way.
+
+\subsection{Updating}
+
+To update, pull the latest code and build again:
+
+\begin{shell}
+\begin{Verbatim}
+cd tcali
+git pull
+cargo build --release
+cp target/release/tcali ~/.local/bin/
+\end{Verbatim}
+\end{shell}
+
+Your app folder is not touched; you stay signed in.
+
+% ====================================================================== %
+\section{Connecting to Google}\label{sec:google}
+
+Google only lets a program read your calendar if it identifies itself with an
+\emph{OAuth client}: a key that says which program is asking. TCALI does not
+ship with one, so you create your own in the Google Cloud Console. You only
+do this once, and it is free.
+
+\begin{tip}[Your organization may already have one]
+If someone in your organization has set up a TCALI key, they can give you
+their \file{credentials.json}; skip to section~\ref{sec:firstrun}. Everyone
+still signs in with their own Google account and sees only their own
+calendar. A shared \file{credentials.json} is safe to pass around inside
+your organization; your \file{token.json} is not (section~\ref{sec:files}).
+\end{tip}
+
+\subsection{Create the sign-in key}
+
+Go to \url{https://console.cloud.google.com} and sign in with the Google
+account whose calendar you want to use. Google renames these pages from time
+to time; the steps stay the same.
+
+\begin{enumerate}[1.]
+  \item \textbf{Create a project.} In the project picker at the top, choose
+        \emph{New project}, name it, for example, \typed{TCALI}, and select
+        it.
+  \item \textbf{Turn on the Calendar API.} Open \emph{APIs \& Services
+        \ra Library}, search for \emph{Google Calendar API}, and press
+        \emph{Enable}.
+  \item \textbf{Describe the app.} Open \emph{Google Auth Platform} (called
+        \emph{OAuth consent screen} in older versions of the console) and
+        press \emph{Get started}. Give the app a name (\typed{TCALI}) and
+        your email address. For \emph{Audience}:
+        \begin{itemize}
+          \item choose \emph{Internal} if you have a Google Workspace account
+                and only people in your organization will use this key;
+          \item otherwise choose \emph{External}, then, under
+                \emph{Audience \ra Test users}, add the Google account of
+                everyone who will sign in, yourself included.
+        \end{itemize}
+  \item \textbf{Create the client.} Open \emph{Clients} (or \emph{APIs \&
+        Services \ra Credentials \ra Create credentials \ra OAuth client
+        ID}). Choose the application type \textbf{Desktop app}, name it,
+        and press \emph{Create}.
+  \item \textbf{Download it.} Press \emph{Download JSON}. Save the file in
+        your app folder and rename it to \file{credentials.json}.
+\end{enumerate}
+
+\begin{warning}[External apps: signing in again every week]
+While an \emph{External} app is in \emph{Testing}, Google lets its sign-ins
+last only seven days. TCALI will then ask you to sign in again (it says
+\shown{Authentication failed}; press \key{r}). To avoid this, use an
+\emph{Internal} app if you can, or publish the app under \emph{Audience
+\ra Publish app}. A published personal app works the same; Google may show
+an ``unverified app'' warning at sign-in, which is expected for an app you
+made yourself.
+\end{warning}
+
+\subsection{First run}\label{sec:firstrun}
+
+Start TCALI:
+
+\begin{shell}
+\begin{Verbatim}
+tcali
+\end{Verbatim}
+\end{shell}
+
+Your browser opens on Google's sign-in page, and TCALI says \shown{Sign in to
+Google in the browser window that just opened\ldots}
+
+\begin{enumerate}
+  \item Choose your Google account.
+  \item If Google says it \emph{hasn't verified this app}, that is because
+        the app is the one you just created. Choose \emph{Continue} (or
+        \emph{Advanced \ra Go to TCALI}).
+  \item Allow TCALI to see and edit your calendars.
+  \item The page says you can close it. Back in the terminal, your calendar
+        loads.
+\end{enumerate}
+
+TCALI waits five minutes for you to sign in. If you miss it, press \key{r}
+to start again. From now on TCALI keeps you signed in by itself; the line at
+the top of the screen says \shown{Google: Connected}.
+
+\begin{tip}[No browser on this machine?]
+If TCALI can't open a browser, it shows the sign-in link on the status line
+instead. Google sends you back to a small web server TCALI runs on your
+computer (\texttt{127.0.0.1}), so the browser must run on the \emph{same}
+machine. To use TCALI on a server over SSH, sign in once on your own
+computer, then copy \file{credentials.json} and \file{token.json} into the
+server's app folder.
+\end{tip}
+
+% ====================================================================== %
+\section{The screen}
+
+\screen{day}{The day view. The event list is on the right, with the month
+calendar to the left and the week strip below.}
+
+Figure~\ref{fig:day} shows TCALI's main screen. From top to bottom:
+
+\begin{description}[style=nextline, leftmargin=1.2em, font=\sffamily\bfseries]
+  \item[Google line] whether you are signed in (\shown{Google: Connected}),
+        and at the right, warnings such as \shown{saved copy from 09:12}
+        when you are offline (section~\ref{sec:offline}).
+  \item[Month calendar] (left). A dot after a day, like \texttt{3\sym{·}},
+        means there are events that day. The open day and today are
+        highlighted.
+  \item[Event list] (right): the open day.
+        \begin{itemize}
+          \item All-day events come first, then timed events in order.
+          \item The coloured bar \sym{▌} on each row is the calendar's colour
+                (or the event's own colour).
+          \item On today, a \texttt{── now 10:50 ──} line marks the time.
+                Events that are over are dimmed, and the one in progress is
+                marked \sym{●}.
+          \item \texttt{\sym{↻}} marks a repeating event.
+                \texttt{\sym{▶} Meet}, \texttt{\sym{▶} Zoom} and so on mark an
+                event with a call you can join.
+          \item Events you declined are struck through.
+        \end{itemize}
+  \item[Week strip] the seven days of the open week. Dots again mark days
+        with events.
+  \item[Status line] what TCALI is doing, or what just happened. When
+        nothing else is showing, it tells you what's on now and next:
+        \shown{Next: Design review at 11:00 (in 10 min) --- J joins Meet}.
+  \item[Key hints] the most useful keys for what you are doing. Press
+        \key{?} for all of them.
+\end{description}
+
+Events load a month at a time around the day you look at, and TCALI refreshes
+quietly every five minutes. Press \key{r} to refresh now.
+
+% ====================================================================== %
+\section{Getting around}
+
+\begin{keys}
+  \key{j} \key{k} \enspace or \key{↓} \key{↑} & next / previous event on the day \\
+  \key{[} \key{]} & previous / next day \\
+  \key{h} \key{l} \enspace or \key{←} \key{→} & previous / next week \\
+  \key{PgUp} \key{PgDn} & previous / next month in the month calendar \\
+  \key{t} \enspace or \key{g} & back to today \\
+  \key{A} & agenda: the next two weeks in one list (section~\ref{sec:agenda}) \\
+  \key{Tab} & move into the month calendar (\key{h}\key{j}\key{k}\key{l}
+              move, \key{Enter} opens a day), then the week strip
+              (\key{h}/\key{l}), then back \\
+  \key{Esc} \enspace or \key{Shift-Tab} & back to the event list \\
+  \key{r} & refresh now \\
+  \key{?} & every key, on one screen \\
+  \key{q} \enspace or \key{Ctrl-C} & quit \\
+\end{keys}
+
+% ====================================================================== %
+\section{Events}
+
+\subsection{Event details}
+
+Select an event with \key{j}/\key{k} and press \key{Enter} (or \key{v}) to see
+everything about it: time, call link and dial-in numbers, place, links,
+your answer, the guests and their answers, and the description.
+
+\screen{details}{Event details. On an invitation, TCALI shows your answer
+and the keys to change it.}
+
+\begin{keys}
+  \key{o} & join the call in your browser \\
+  \key{y} & copy the call link \\
+  \key{w} & open the event in Google Calendar on the web \\
+  \key{a} \key{m} \key{x} & answer an invitation: accept, maybe, decline \\
+  \key{e} \key{d} & edit / delete the event \\
+  \key{j} \key{k} & scroll \\
+  \key{Esc} & close \\
+\end{keys}
+
+In the guest list, \sym{✓} means yes, \texttt{?} maybe, \sym{✗} no, and
+\sym{·} not answered yet.
+
+\subsection{Joining calls}
+
+TCALI finds the call link in an event's Google Meet details, or a Meet, Zoom,
+Teams, Webex or other meeting link pasted into its place or description.
+
+\begin{itemize}
+  \item \key{o} joins the selected event's call.
+  \item \key{J} joins the call that is on now, or starts within ten
+        minutes, whichever day you are looking at. You never need to find
+        the event first.
+\end{itemize}
+
+\subsection{Answering invitations}
+
+In an event's details, \key{a} accepts, \key{m} says maybe and \key{x}
+declines. Only your own answer changes; the organizer sees it as they would
+from Google Calendar. For a repeating event, TCALI asks whether you mean
+this occurrence or all of them.
+
+\subsection{Reminders}
+
+About five minutes before each timed event, TCALI shows a desktop
+notification (while TCALI is running). Change the lead time, or turn
+reminders off, in the settings (section~\ref{sec:settings}).
+
+Reminders, \key{J} and the now/next line only look at calendars you own,
+and skip events you declined. A colleague's calendar you watch never pings
+you.
+
+% ====================================================================== %
+\section{Creating and changing events}
+
+\subsection{A new event}
+
+Press \key{n} to create an event on the open day.
+
+\screen{form}{The new-event form, just after pressing Tab: the start time is
+selected, so typing a time replaces it.}
+
+\begin{itemize}
+  \item The \textbf{start} is filled in for you: on today, the next half
+        hour (at 10:50 it's 11:00); on any other day, the start of your
+        working hours (normally 9:00). Events are an hour long to begin
+        with.
+  \item Type the \textbf{title}, then press \key{Tab}. The start time is
+        now selected (highlighted): just type the time you want, such as
+        \typed{3pm}, and it replaces the old one. \key{Tab} again selects
+        the end; type \typed{+30m} for a half-hour meeting.
+  \item To change only part of a time instead, press \key{←} or \key{→}
+        first; that keeps the text and lets you edit it.
+  \item \key{[} and \key{]} move the selected time 15 minutes earlier or
+        later (a day, for all-day events).
+  \item Above each time, TCALI shows how it read what you typed:
+        \texttt{\sym{→} Tue 03 Feb 2026, 15:00}. If it says \shown{? not
+        understood}, try another way of writing it.
+  \item When you change the start, the end moves with it, so the event
+        keeps its length.
+\end{itemize}
+
+The rest of the form, in \key{Tab} order:
+
+\begin{keys}[\textbf{Field} & \textbf{How to use it}]
+  All-day & \key{Space} or \key{a} on the switch \\
+  Google Meet & \key{Space} or \key{m}: add a Meet link when saving \\
+  Calendar & \key{←}/\key{→}: which of your calendars to save it in \\
+  Repeat & \key{←}/\key{→}: does not repeat, daily, every weekday, weekly,
+           monthly, annually \\
+  Guests & email addresses, separated by commas \\
+  Email guests & appears when there are guests: send them Google's invitation \\
+  Description & notes for the event \\
+\end{keys}
+
+Save with \key{Ctrl-S} (or \key{Enter}); \key{Esc} cancels.
+\key{Shift-Tab} goes back a field, and \key{Ctrl-U} clears the field you are in.
+
+\subsection{Typing dates and times}\label{sec:times}
+
+You can type times the way you would say them. A time alone means the day
+the form is for; a day alone keeps the time.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.17\linewidth}X@{}}
+\toprule
+\textbf{Field} & \textbf{You can type} \\ \midrule
+Start & \typed{14:30} \quad \typed{2pm} \quad \typed{2:30pm} \quad \typed{noon}
+        \quad \typed{tomorrow 9am} \quad \typed{fri 3pm} \quad
+        \typed{5 feb 10:00} \quad \typed{2026-02-05 14:30} \\
+End   & any of those, or a length: \typed{+30m} \quad \typed{+1h} \quad
+        \typed{+1h30m} \quad \typed{+1.5h} \quad \typed{+90} (minutes).
+        An end time earlier than the start means the next day, so
+        \typed{22:00} to \typed{1am} is an overnight event. \\
+All-day & \typed{fri} \quad \typed{5 feb} \quad \typed{2026-02-05};
+        end \typed{+3d} means three days long. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Guests}
+
+Type guests' email addresses in \emph{Guests}, separated by commas. When
+there are guests, the \emph{Email guests} switch decides whether Google
+emails them the invitation. It is on for a new event. When you edit an
+event, it turns on by itself only if you change the guest list; switch it
+on to tell guests about another change, such as a new time.
+
+\subsection{Quick add}
+
+Press \key{a} and type the event in plain English:
+\typed{Lunch with Sam tomorrow 1pm}. Google works out the title and time and
+adds it to your main calendar, and TCALI opens that day with the new event
+selected. Use \key{e} afterwards if Google read it differently than you meant.
+
+\subsection{Editing and deleting}
+
+Select an event and press \key{e} to edit it, or \key{d} to delete it
+(\key{y} confirms, \key{n} or \key{Esc} keeps it). Events in read-only
+calendars, such as public holidays or a colleague's shared calendar, can't
+be changed.
+
+\subsection{Repeating events}
+
+Repeating events are marked \texttt{\sym{↻}}. When you edit, delete or answer
+one, TCALI asks which occurrences you mean, as Google Calendar does:
+
+\begin{itemize}
+  \item \textbf{Edit:} \emph{This event} or \emph{All events}. Editing all
+        events changes the title, notes, guests and time of day of the whole
+        series. The series keeps its days; to move it to another weekday,
+        open it in Google Calendar (\key{w} in the details).
+  \item \textbf{Delete:} \emph{This event}, \emph{This and following events}
+        (the series ends before this one), or \emph{All events}.
+  \item \textbf{Answer:} \emph{This event} or \emph{All events}.
+\end{itemize}
+
+To make a new event repeat, choose how on the form's \emph{Repeat} line.
+
+% ====================================================================== %
+\section{Finding things and finding time}
+
+\subsection{Search}
+
+Press \key{/}, type a word and press \key{Enter}. Google searches titles,
+places, notes and guests in all the calendars you show, from a year ago to a
+year ahead.
+
+\screen{search}{Search results. Past results are dimmed; the list starts at
+the first one still to come.}
+
+Results are in date order; a repeating event is listed once, at its next
+occurrence. Choose with \key{↑}/\key{↓} and press \key{Enter} to open that
+day with the event selected. Press \key{/} again later to get the same
+results back.
+
+\subsection{Agenda}\label{sec:agenda}
+
+Press \key{A} to see the next two weeks in one list, one heading per day
+(days without events are left out). \key{j}/\key{k} move through it,
+\key{[}/\key{]} and \key{h}/\key{l} move the two weeks, and \key{A} again goes
+back to the day view, on the day of the event you had selected.
+
+\screen{agenda}{The agenda. The number of days can be changed in the
+settings.}
+
+\subsection{Free time}
+
+Press \key{f} to list the gaps in your working hours (Monday to Friday,
+9:00 to 18:00 unless you change it) over the next two weeks.
+
+\screen{free}{Free time: every gap of at least 30 minutes in your working
+hours.}
+
+\begin{keys}
+  \key{←} \key{→} & the length you need, from 15 minutes to 3 hours \\
+  \key{j} \key{k} & choose a gap \\
+  \key{Enter} & create an event at the start of that gap \\
+  \key{Tab} & find a time with other people (below) \\
+  \key{Esc} & close \\
+\end{keys}
+
+Only your own calendars count. All-day events, events you declined and
+events marked as \emph{Free} in Google Calendar don't take up time.
+
+\subsubsection{Finding a time with other people}
+
+In the free-time list, press \key{Tab}, type your colleagues' email
+addresses, separated by commas, and press \key{Enter}. TCALI asks Google when
+they are busy, and keeps only the gaps that suit everyone.
+
+\screen{free_people}{Free time with a colleague: the gaps now leave out the
+times Sam is busy.}
+
+When you pick a gap, the new event already has them as guests, with
+\emph{Email guests} on. Google only shares when someone is busy, never what
+they are doing.
+
+\begin{warning}[``Can't see'']
+If a person's calendar isn't shared with you, for example someone outside
+your organization, TCALI names them under \shown{Can't see} and leaves them
+out. Check their availability another way.
+\end{warning}
+
+% ====================================================================== %
+\section{Your calendars}
+
+TCALI shows every calendar that is ticked in Google Calendar's own list:
+your main calendar, other calendars you own, and calendars shared with you
+or that you subscribe to. An event that is on several of them is listed
+once.
+
+Press \key{c} to see the list. \key{j}/\key{k} choose a calendar and
+\key{Space} shows or hides it in TCALI; \key{Esc} closes the list. This only
+changes what TCALI shows, not Google Calendar.
+
+When you create an event, the form's \emph{Calendar} line chooses which of
+your calendars it goes in. Calendars you can only read are not offered.
+
+% ====================================================================== %
+\section{Working offline}\label{sec:offline}
+
+Each time TCALI has loaded your calendar, it saves a copy on your computer.
+The next time you start it, your events appear at once, while TCALI checks
+Google for changes.
+
+If the network is down, or Google needs you to sign in again, the saved copy
+stays on screen and the top right says \shown{saved copy from 09:12 \sym{·} r
+refreshes}. Press \key{r} once you are back online. Changes (new events,
+edits, answers) need Google, so they fail with a message while you are
+offline; nothing is queued for later.
+
+% ====================================================================== %
+\section{Settings}\label{sec:settings}
+
+TCALI works without any settings. To change its defaults, create a file
+named \file{settings.toml} in your app folder. Every line is optional:
+
+\begin{shell}
+\begin{Verbatim}
+work_hours = "9-18"      # working hours, for free time and new events
+remind_minutes = 5       # reminder lead time in minutes (0 = off)
+agenda_days = 14         # days the agenda (A) shows, 1 to 62
+start_in_agenda = false  # open in the agenda instead of the day view
+meet_by_default = false  # new events start with Google Meet ticked
+\end{Verbatim}
+\end{shell}
+
+Text after \texttt{\#} is a comment. Settings are read when TCALI starts.
+If a line can't be used, TCALI names it at the top of the screen (until you
+press a key) and uses the rest of the file.
+
+Two environment variables override the file, which is handy for trying a
+value out:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+\textbf{Variable} & \textbf{What it does} \\ \midrule
+\texttt{TCALI\_DIR} & the app folder (section~\ref{sec:folder}) \\
+\texttt{TCALI\_REMIND\_MINS} & reminder lead time in minutes; \texttt{0} turns reminders off \\
+\texttt{TCALI\_WORK\_HOURS} & working hours, such as \texttt{8-17} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ====================================================================== %
+\section{Your files and your privacy}\label{sec:files}
+
+TCALI connects only to Google. Everything it keeps is in your app folder:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}lX@{}}
+\toprule
+\normalfont\textbf{File} & \textbf{What it holds} \\ \midrule
+credentials.json & the sign-in key you created in Google Cloud. It
+                   identifies the app, not you. \\
+token.json & your sign-in. Anyone with this file can read and change your
+             calendar: never share it. \\
+calendars.json & which calendars you chose to show or hide. \\
+cache.json & the saved copy of your events (section~\ref{sec:offline}). \\
+settings.toml & your settings, if you made any. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\file{token.json} and \file{cache.json} can only be read by your own user
+account on the computer. You can delete any of these files at any time:
+TCALI rebuilds the cache, and asks you to sign in again without a token.
+
+\begin{tip}[Stopping TCALI's access]
+To withdraw TCALI's access to your Google account, go to
+\url{https://myaccount.google.com/permissions}, choose the app, and remove
+its access. Then delete \file{token.json}.
+\end{tip}
+
+% ====================================================================== %
+\section{Troubleshooting}
+
+\newcommand{\problem}[1]{\par\needspace{4\baselineskip}\vspace{0.5em}%
+  \textbf{\sffamily #1}\par\nopagebreak\vspace{0.1em}}
+
+\problem{\shown{Google: not connected --- put credentials.json in the app folder}}
+TCALI can't find your sign-in key. Check that \file{credentials.json} is in
+your app folder and that \texttt{TCALI\_DIR} is set in the terminal you start
+TCALI from (\texttt{echo \$TCALI\_DIR}). The full message, on the status
+line, includes the folder TCALI looked in. Then press \key{r}.
+
+\problem{Google says ``Access blocked'' or ``access denied''}
+Your app is \emph{External} and in \emph{Testing}, and the account you
+signed in with isn't one of its test users. Add it under \emph{Google Auth
+Platform \ra Audience \ra Test users}, then press \key{r}.
+
+\problem{The browser doesn't open}
+TCALI shows the sign-in link on the status line; open it in a browser on the
+same computer. Over SSH, see the tip in section~\ref{sec:firstrun}.
+
+\problem{TCALI asks me to sign in again every week}
+See ``External apps: signing in again every week'' in
+section~\ref{sec:google}.
+
+\problem{\shown{Authentication failed} after it used to work}
+Your sign-in was withdrawn or ran out. Press \key{r} to sign in again. If
+that doesn't help, delete \file{token.json} and press \key{r}.
+
+\problem{The top right says \shown{saved copy from \ldots}}
+TCALI couldn't reach Google and is showing your saved events. Check your
+network and press \key{r}.
+
+\problem{Lines and symbols show as boxes or question marks}
+Your terminal's font lacks the characters TCALI draws with, or the terminal
+isn't using UTF-8. Use a modern monospace font (DejaVu Sans Mono, JetBrains
+Mono, Menlo, \ldots) and check that \texttt{locale} shows \texttt{UTF-8}.
+
+\problem{No reminders appear}
+On Linux TCALI uses \texttt{notify-send}; install it with your system's
+\texttt{libnotify} package (on Debian and Ubuntu: \texttt{libnotify-bin}).
+Check that \texttt{remind\_minutes} isn't \texttt{0}. Reminders only appear
+while TCALI is running.
+
+\problem{\key{y} doesn't copy the link}
+TCALI uses \texttt{wl-copy} or \texttt{xclip} on Linux and \texttt{pbcopy} on
+macOS. Without them it asks the terminal to copy; not every terminal allows
+that. Install \texttt{wl-clipboard} or \texttt{xclip}.
+
+\problem{The form doesn't fit on screen}
+On a short terminal the form scrolls; \shown{\sym{▲} more} and
+\shown{\sym{▼} more} on its border show there is more. A terminal of at
+least 80 by 24 is recommended.
+
+\problem{A colleague is listed under \shown{Can't see} in free time}
+Their calendar isn't shared with you. TCALI can only check people whose
+free/busy information Google lets you see.
+
+% ====================================================================== %
+\clearpage
+\appendix
+\section{All keys}
+
+Press \key{?} in TCALI for the same list.
+
+\subsection*{Days}
+\begin{keys}
+  \key{j} \key{k} \enspace \key{↓} \key{↑} & next / previous event on the day \\
+  \key{[} \key{]} & previous / next day \\
+  \key{h} \key{l} \enspace \key{←} \key{→} & previous / next week \\
+  \key{PgUp} \key{PgDn} & page the month calendar \\
+  \key{t} \enspace \key{g} & today \\
+  \key{A} & agenda (again: back to one day) \\
+  \key{Tab} & month calendar \ra week strip \ra back \\
+  \key{Esc} \enspace \key{Shift-Tab} & back to the event list \\
+\end{keys}
+
+\subsection*{Events}
+\begin{keys}
+  \key{Enter} \enspace \key{v} & details \\
+  \key{o} & join the selected event's call \\
+  \key{J} & join the call on now or starting within 10 minutes \\
+  \key{n} \key{e} \key{d} & new / edit / delete \\
+  \key{a} & quick add in plain English \\
+  \key{/} & search \\
+  \key{f} & free time (\key{Tab} in it: with other people) \\
+  \key{c} & calendars: show or hide \\
+  \key{r} & refresh (also automatic every 5 minutes) \\
+  \key{?} & all keys \\
+  \key{q} \enspace \key{Ctrl-C} & quit \\
+\end{keys}
+
+\subsection*{Event details}
+\begin{keys}
+  \key{o} \enspace \key{y} & join the call / copy its link \\
+  \key{a} \key{m} \key{x} & accept / maybe / decline \\
+  \key{w} & open in Google Calendar \\
+  \key{e} \key{d} & edit / delete \\
+  \key{j} \key{k} \enspace \key{Esc} & scroll \sym{·} close \\
+\end{keys}
+
+\subsection*{Event form}
+\begin{keys}
+  \key{Tab} \enspace \key{Shift-Tab} & next / previous field (a time is selected
+                                     when you reach it) \\
+  \key{[} \key{]} & move the time 15 minutes (all-day: a day) \\
+  \key{←} \key{→} & on a time: edit it in place; on Calendar or Repeat: choose \\
+  \key{Space} & toggle the switch you are on \\
+  \key{a} \enspace \key{m} & all-day / Google Meet (when not in a text field) \\
+  \key{Ctrl-U} & clear the field \\
+  \key{Ctrl-S} \enspace \key{Enter} & save \\
+  \key{Esc} & cancel \\
+\end{keys}
+
+\subsection*{Lists: search, free time, calendars}
+\begin{keys}
+  \key{↑} \key{↓} \enspace \key{j} \key{k} & move (in search: arrows only, since
+                                           letters go into the search) \\
+  \key{Enter} & open / book / show-or-hide \\
+  \key{Esc} & close \\
+\end{keys}
+
+% ====================================================================== %
+\section{The older command-line tool}
+
+TCALI also includes \texttt{tcali-cli}, the original menu-driven tool: it
+lists, creates and deletes events with simple prompts, and uses the same app
+folder and sign-in. Run it from the source folder with
+\texttt{cargo run -{}-release -{}-bin tcali-cli}. Most people won't need it.
+
+\end{document}

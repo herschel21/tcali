@@ -1,0 +1,216 @@
+# TCALI — Manual Google Calendar Test Checklist
+
+> **Live Google Calendar testing is performed manually by the user.
+> Automated agents must not access or modify the user's Google Calendar.**
+
+The agent has NOT authenticated, NOT opened a browser for OAuth, and NOT
+touched the real calendar. Use this checklist yourself.
+
+Setup assumed:
+- `credentials.json` (OAuth Desktop) is in the project root
+- Run: `cargo run --release`
+
+When creating test events, use an unmistakable title like `TCALI MANUAL TEST`
+and delete them afterwards.
+
+---
+
+## Authentication
+
+- [ ] Existing `token.json` from the Python version → no browser prompt,
+      top row shows **Google: Connected** (green)
+- [ ] After the first run, `ls -l token.json` shows `-rw-------`
+- [ ] Move `token.json` away, restart → browser opens, sign in → browser page
+      says "TCALI is signed in…", app loads events, Connected
+- [ ] Restart TCALI → no browser prompt again (token reused)
+- [ ] Wait > 1 hour (or edit `expiry` in token.json to a past time), press
+      `r` → loads without a browser (token refreshed and saved)
+- [ ] Authentication failure: move `credentials.json` and `token.json` away,
+      restart → "Authentication failed: credentials.json is missing or
+      invalid", top row "not connected", app stays usable
+- [ ] Put both back, press `r` → Connected again
+- [ ] Close the sign-in browser tab without signing in → after 5 minutes,
+      "Authentication failed: Google sign-in timed out…" (app stays usable)
+
+## Events (create / edit / delete — always clean up after)
+
+### Timed event
+- [ ] `n` → title, start, end (e.g. `2026-11-30 09:00`) → `Ctrl-S`
+- [ ] The view jumps to that day; the new row is selected; status shows
+      `Selected: <title> · 09:00 – 10:00`
+- [ ] Mini-calendar cell and week-strip cell for that date show `·`
+- [ ] `e` on it → form prefilled (title, dates, description) → change time →
+      save → verify in the Google Calendar web UI
+- [ ] `e` → clear the description → save → web UI shows no description
+- [ ] `d` → confirm modal shows title and time → `y` → "Event deleted."
+- [ ] Verify gone from the list and from the web UI
+
+### All-day event
+- [ ] `n` → Tab to the All-day switch → Space → start = end = same date → save
+- [ ] Row shows `ALL DAY` under the ALL-DAY section
+- [ ] `e` → switch on, start = end = the same date (not off by one)
+- [ ] Web UI: the event spans exactly that one day
+- [ ] `e` → switch off, give times → save → web UI shows a timed event
+- [ ] Delete it, verify removal
+
+### Timezone
+- [ ] Web UI: a TCALI-created timed event shows your local timezone (e.g.
+      Asia/Kolkata), not UTC or an abbreviation
+- [ ] An event created in the web UI in another timezone shows local times in
+      TCALI, and opening + saving it with `e` does not move it
+
+### Safety
+- [ ] No duplicate events after create → edit → refresh cycles
+- [ ] Existing personal events unchanged (spot-check a few in the web UI)
+
+## Meeting links
+
+- [ ] An event with Google Meet shows `▶ Meet` in the list
+- [ ] `o` on it opens the Meet call in the browser
+- [ ] `Enter` → details show time, Join link, Dial-in (+ PIN), location,
+      description (no raw HTML tags), other links
+- [ ] In details: `y` → "Link copied…"; paste somewhere to confirm
+- [ ] In details: `w` opens the event in Google Calendar web
+- [ ] A Zoom/Teams invite (link only in the description) shows `▶ Zoom` /
+      `▶ Teams` and `o` opens it
+- [ ] `o` on an event without a call → "No meeting link on this event."
+- [ ] Edit an event that has Meet with `e` → save → Meet link still there
+      (list tag and web UI)
+
+## Loading, refresh, now
+
+- [ ] Days weeks or months ahead show their events (not "No events")
+- [ ] Today's meetings that already ended are still listed, dimmed
+- [ ] The ongoing meeting has `●`; a red `── now HH:MM ──` line sits
+      between past and upcoming events (today only)
+- [ ] Jump several months ahead (`l` repeatedly / PgDn): "Loading…" briefly,
+      then events and calendar dots appear
+- [ ] Add an event in the web UI, wait ~5 minutes without pressing keys →
+      it appears in TCALI
+- [ ] Status messages ("Event created.") disappear after a few seconds;
+      errors stay ~20 s; then the bar shows "Now: … · Next: …"
+- [ ] A few minutes before a call: status bar says "J joins Meet"; `J`
+      opens it even while viewing another day
+- [ ] `?` shows the full key list; any key closes it
+- [ ] At 80 columns the footer shows n / e / d … and "? all keys"
+
+## Calendars, RSVP, date entry
+
+- [ ] Start TCALI: events of every calendar ticked in Google Calendar's web
+      list appear, each with a coloured bar in its calendar's colour
+- [ ] A meeting that is on your calendar *and* a shared one shows once
+- [ ] `c` → the list matches the web UI's; `Space` on one hides its events
+      at once; showing one fetches its events; restart TCALI → the choice is
+      kept (`calendars.json`); the web UI's own ticks are unchanged
+- [ ] On a holiday / read-only calendar event: `e` and `d` say it is
+      read-only
+- [ ] `n` → Tab to the Calendar line → `→` picks another of your calendars
+      → save → the event is in that calendar (web UI); delete it after
+- [ ] An invitation: `Enter` → `x` declines → the row is struck through; in
+      the web UI your answer is "No", other guests' answers are unchanged;
+      the organizer sees your answer. Then `a` (Yes) and `m` (Maybe)
+- [ ] Form: Start `tomorrow 2pm` → preview line reads tomorrow 14:00 and the
+      End moved to 15:00; End `+45m` → 14:45; `]` / `[` on Start move both
+      by 15 min; save → the times in the web UI match
+- [ ] Form: Start `22:00`, End `1am` → saved as overnight (ends the next day)
+- [ ] `n` on today → the start is the next half hour from now (not 09:00);
+      `n` on another day → 09:00 (or your `work_hours` start)
+- [ ] `n` → title → `Tab` → the start is highlighted → type `3pm` → it
+      replaces the whole value; `Tab` → `+30m` → save → 15:00–15:30 in the
+      web UI
+
+## Search, repeating events, guests
+
+- [ ] `/` → a word from a meeting title → Enter → results in date order,
+      starting on the next one; a weekly meeting is listed once with `↻`;
+      Enter opens its day with it selected; `/` brings the list back
+- [ ] `/` → a guest's email or a room name → their events are found
+- [ ] `n` → title `TCALI MANUAL TEST series` → Repeat `→` to "Weekly on …"
+      → save → the web UI shows a weekly series
+- [ ] On one occurrence: `e` → *This event* → change the time → save → only
+      that one moved (web UI)
+- [ ] `e` → *All events* → change 09:00 to 09:30 → save → every occurrence
+      is at 09:30; the one moved alone keeps its own time
+- [ ] `d` on the third occurrence → *This and following* → the first two
+      stay, the rest are gone (web UI: the series "ends" before it)
+- [ ] `d` → *All events* → the series is gone
+- [ ] An invitation to a repeating meeting: `Enter` → `x` → *All events* →
+      the web UI shows "No" on every occurrence
+- [ ] `n` → Guests `<a second account you own>` → Email guests on → save →
+      that account gets an invitation email; it accepts
+- [ ] `e` on it → add another address (Email guests turns on by itself) →
+      save → the first guest's "Yes" is still there in the web UI; only the
+      new guest got an email
+- [ ] `e` → change only the title, Email guests left off → nobody gets an
+      email. Delete the test events afterwards
+
+## Agenda, free time, small terminals
+
+- [ ] `A` → the next two weeks are listed by day and match the web UI's
+      schedule view; `j` across days; `A` → that event's day opens
+- [ ] `f` → today's gaps start after now and skip your meetings; a meeting
+      you declined, one marked "Free" (web UI: "Show as Free") and an
+      all-day event don't block time; `→` to 1 h → short gaps disappear
+- [ ] `f` → `Enter` on a gap → the form starts there → save → it is in the
+      web UI at that time (delete it afterwards)
+- [ ] `TCALI_WORK_HOURS=8-12 cargo run --release` → `f` lists only
+      mornings
+- [ ] Shrink the terminal to ~18 lines → `n` → Tab through the form: the
+      focused field and the Save button always stay visible
+
+## Free time with people, offline copy, settings
+
+- [ ] `f` → `Tab` → a colleague's email → `Enter` → "you + 1 person"; gaps
+      where they have a meeting are gone (compare with "Find a time" in the
+      web UI); an address outside your organization is listed under
+      "Can't see"
+- [ ] `Enter` on a gap → the form has them as guests, "Email guests" on →
+      save → they get an invitation (delete it afterwards)
+- [ ] Quit, turn off the network (or Wi-Fi), start TCALI → your events show
+      at once with "saved copy from …" at the top right; the refresh fails
+      but the events stay. Network on → `r` → the note goes away
+- [ ] `ls -l cache.json` → `-rw-------` (only you can read it)
+- [ ] `settings.toml` with `agenda_days = 7` and `start_in_agenda = true` →
+      TCALI opens in a 7-day agenda; add a bad line → it is named at the
+      top until a key is pressed; `meet_by_default = true` → `n` has Meet
+      ticked
+
+## Quick add, Meet, multi-day, reminders, declined
+
+- [ ] `a` → `TCALI MANUAL TEST tomorrow 3pm` → Enter → view jumps to
+      tomorrow, the event is selected at 15:00 (delete it afterwards)
+- [ ] `a` → gibberish → Google still creates something (it guesses); check
+      and delete it
+- [ ] `n` → Tab, Tab to "Google Meet" → Space → save → after a moment the
+      row shows `▶ Meet`, and `o` opens a working Meet room
+- [ ] `e` on that event → the form shows "▶ Meet (kept)" → save → the Meet
+      link is unchanged (web UI)
+- [ ] A multi-day all-day event (e.g. a trip) appears on each day with
+      `(day 2/3)`; every day has a calendar dot
+- [ ] About 5 min before a meeting, a desktop notification appears (with
+      "press J" for calls); only once, even after `r`
+- [ ] `TCALI_REMIND_MINS=0 cargo run --release` → no notifications
+- [ ] An invitation you declined is struck through with "declined"; `J`
+      and reminders ignore it; details show "You declined" and the guest list
+
+## Calendar UI
+
+- [ ] Mini calendar: month name + year, `Mo Tu We Th Fr Sa Su`
+- [ ] Today's cell has a soft highlight, distinct from the selected day (solid)
+- [ ] `[` / `]` move one day; `h` / `l` one week; `t` back to today
+- [ ] `PgUp` / `PgDn` page the mini calendar; December/January wrap correctly
+- [ ] `Tab` → grid cursor on the open day; `hjkl` move (crossing months moves
+      the grid); `Enter` opens that day; `Esc` returns
+- [ ] `Tab` twice → week strip; `h` / `l` change the day; `Esc` returns
+- [ ] Empty day → "No events."
+- [ ] `j` / `k` move the selection; status mirrors it
+- [ ] Titles containing `[` `]` render literally; very long titles end in `…`
+- [ ] In the event form, typing `q`, `d`, `a` into fields types them (does
+      not quit, delete or toggle)
+
+## Recovery
+
+- [ ] `r` while another operation is running → "Queued — …", then it runs
+- [ ] Rapid sequence (create → immediately edit → delete) survives
+- [ ] Offline (disable network), `r` → "Refresh failed: …", app usable
+- [ ] No duplicate events left behind from any retry

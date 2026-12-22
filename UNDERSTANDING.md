@@ -1,0 +1,322 @@
+# TCALI — Understanding Document
+
+Internal working reference for the agent. NOT user-facing.
+Current as of the Rust port (2026-12-22). The Python/Textual version this
+replaced is in git history (last Python commit: `0154fe9`).
+
+## What it is
+
+Keyboard-only TUI for Google Calendar in Rust: `ratatui 0.30` (crossterm
+backend, used via the `ratatui::crossterm` re-export — do not add a separate
+`crossterm` dependency, the versions must match), `reqwest 0.13` blocking +
+rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
+(loopback redirect + PKCE), not by a crate.
+
+- Build/run: `cargo run --release` (TUI), `cargo run --bin tcali-cli` (legacy CLI).
+- Tests: `cargo test` (~0.3 s, fully offline). `cargo clippy --all-targets` is clean.
+- `credentials.json` / `token.json` live in `$TCALI_DIR`, else the crate root
+  (`env!("CARGO_MANIFEST_DIR")`). Gitignored; may or may not exist locally.
+
+## File map
+
+```
+Cargo.toml          # bins: tcali (default), tcali-cli
+src/
+├── lib.rs          # module list
+├── main.rs         # terminal setup, worker spawn, event loop (100 ms poll)
+├── model.rs        # Event/EventTime/ConferenceData/CalendarInfo (serde),
+│                   #   EventPayload, Repeat, guests parsing, event_color
+├── when.rs         # forgiving date/time entry for the form (pure)
+├── settings.rs     # settings.toml (key = value subset of TOML) → Settings
+├── cache.rs        # cache.json: last-loaded calendars + events (0600)
+├── links.rs        # meeting_link (call URL + provider), phone_entries,
+│                   #   other_links, extract_urls, plain_text (HTML descriptions)
+├── system.rs       # open_url (http/https only), copy_to_clipboard
+├── auth.rs         # Paths, Token (google-auth token.json format), auth_state,
+│                   #   get_access_token (refresh / browser flow), save 0600,
+│                   #   calendars.json (shown/hidden choices)
+├── calendar.rs     # CalendarBackend trait, GoogleCalendar (base URL
+│                   #   overridable for tests), event_body, rsvp_body,
+│                   #   merge_attendees, cut_recurrence
+├── app/            # App state machine (pure: no terminal, no network)
+│   ├── mod.rs      #   App struct, Modal/Effect/Focus, calendars, views,
+│   │               #   job queue + tick, status, cursor, navigation
+│   ├── jobs.rs     #   Job / JobResult / execute, series_payload
+│   ├── results.rs  #   App::apply (job results → state)
+│   ├── loading.rs  #   refresh, month windows, merge, loads_finished
+│   ├── keys.rs     #   handle_key + keys outside dialogs
+│   ├── actions.rs  #   edit/delete/RSVP/join/quick add/reminders/details
+│   ├── form.rs     #   FormState, FormField, validate, form keys, save
+│   ├── series.rs   #   Scope chooser for repeating events
+│   ├── search.rs   #   `/` search
+│   ├── free.rs     #   `f` free time, with people (freeBusy)
+│   ├── persist.rs  #   apply_settings, load_cache / take_cache
+│   ├── rows.rs     #   Row (an event as the list shows it), Phase
+│   └── input.rs    #   TextInput
+├── worker.rs       # single worker thread, catch_unwind → JobResult::Crashed
+├── ui.rs           # ratatui drawing + pure view models (mini_cal_cells, …)
+└── bin/tcali-cli.rs
+tests/app/          # app-level tests against a fake backend
+│   main.rs         #   the Fake backend + shared helpers (started, at, …)
+│   *.rs            #   one file per area (form, calendars, search_series, …)
+tests/google_api.rs # real client vs a local mock Google API (HTTP)
+docs/google-calendar-manual-test.md   # USER-run live checklist
+```
+
+## Architecture
+
+- **App is pure.** `App::handle_key(KeyEvent)` mutates state and pushes `Job`s
+  into an outbox; it never does I/O. `main.rs` drains `take_jobs()` to the
+  worker channel and feeds `JobResult`s back through `App::apply`.
+- **One worker thread runs jobs strictly in order** → actions taken while a
+  request is in flight are queued (status "Queued — …"), never dropped. This
+  is the fix for the Python-era "save during list load was lost" bug: never
+  add busy-drops. `in_flight` counts submitted-but-unanswered jobs;
+  `JobResult::Progress` does not decrement it.
+- **Calendars first.** `refresh()` (startup, `r`) submits
+  `Job::LoadCalendars`; nothing else loads until the list is in
+  (`ensure_window` iterates `shown_ids()`, empty before). List failure: Auth
+  → stop; Api → fall back to `primary` only. `set_calendars` sorts primary,
+  owner, writer, rest. Shown = `cal_prefs[id]` (TCALI's choice, saved via
+  `Effect::SaveCalendarPrefs` to `calendars.json`) else Google's
+  `selected`. Hiding is client-side only (`visible()` filters); showing
+  triggers a fetch through `ensure_window`.
+- **`visible()`** = rows of shown calendars, deduped by event id (the same
+  meeting on yours and a team calendar) keeping the first calendar in list
+  order. `view()`, `event_days()` use it; `my_rows()` = visible rows from
+  `owner` calendars → `next_call`, `later_call`, `ambient`, reminders. A row
+  is keyed by `(calendar, id)`; `attendees[].self` means *that calendar's*
+  owner, so RSVP is only offered on the primary calendar's copy.
+- **Loading is by calendar × month.** `needed_months()` = the open day's
+  month ±1, the month the mini calendar shows, and the current month (for
+  `J` / the ambient line). `ensure_window()` (after every key and
+  `select_day`) fetches needed `(calendar, month)` pairs that are neither
+  `loaded` nor `loading`, one `LoadRange{cal,from,to}` job per calendar and
+  contiguous run. Results are merged per calendar (`merge`: replace that
+  calendar's rows starting in the range + same ids), keeping the cursor on
+  the same event id.
+  `reload()` (on `r`, after save/delete, every `AUTO_REFRESH_SECS` while
+  idle with no dialog open) forgets `loaded`, drops rows of months no longer
+  needed, and re-fetches; rows stay on screen until replaced (no flicker).
+  After a save, `reselect_after_load` selects the saved event once the
+  loads land. A failed load leaves its months unloaded → retried on the
+  next navigation.
+- **Time:** `App::tick(now)` (each loop) advances `now`, rolls `today` at
+  midnight, fades status (Info 5 s, Error 20 s, Busy until idle) and runs
+  the auto-refresh. With no message the status bar shows `App::ambient()`.
+  `Row::phase(now)` → Past / Ongoing / Upcoming (dimming, `●`, now line).
+- **Multi-day:** `Row::day..=last_day` (`Event::last_day`: all-day end is
+  exclusive; a timed end at exactly midnight belongs to the previous day).
+  `view()` uses `covers(d)`; `time_on(d)` gives `22:00 →` / `→ 02:00` /
+  `ALL DAY` (middle days → ALL-DAY section); `title_on(d)` adds `(day i/n)`
+  for all-day spans and timed spans of 3+ days. `event_days()` marks every
+  covered day (cap 366).
+- **Reminders:** `tick` → `send_reminders()`: timed, not declined, start in
+  `(now, now + remind_mins]`, once per `(id, start)` (survives reloads) →
+  `Effect::Notify` + a status line. `remind_mins` from `TCALI_REMIND_MINS`
+  (default 5, 0 = off).
+- **Declined** (`attendees[self].responseStatus == "declined"` →
+  `Row::declined`): struck through; excluded from `next_call`,
+  `later_call`, `ambient`, reminders.
+- **Quick add** (`a` → `Modal::QuickAdd` → `Job::QuickAdd` →
+  `events/quickAdd?text=`). After any create/update/quick-add the app opens
+  the event's day and reselects **by id** (`reselect_after_load`).
+- **RSVP** (details `a`/`m`/`x` → `Job::Respond` → `respond()`): GET the raw
+  event, `rsvp_body` sets only `self`'s `responseStatus` in the raw
+  attendees array (Google replaces arrays; unknown fields like `optional`
+  round-trip), PATCH with `If-Match: etag` (412 → "changed meanwhile").
+  Guards in `App::respond`: primary calendar, you're a guest, not organizer,
+  not already that answer. No `sendUpdates` (Google's default).
+- **Form dates** (`when.rs`): `parse_start`/`parse_end` with a `Ctx` (today,
+  anchor day for bare times, time kept for bare days). Canonical
+  `YYYY-MM-DD HH:MM` first, then words. `FormState::follow_start` moves a
+  fixed end by the start's change (a `+1h` end follows by itself);
+  `nudge` = `[`/`]` ±15 min (all-day ±1 day). Previews: `start_preview`,
+  `end_preview` (with `length_text`).
+- **Read-only calendars** (`reader`/`freeBusyReader`): `writable_selection`
+  blocks edit/delete; free/busy-only events read "Busy". New events go to
+  `FormState.calendars[calendar]` (writable only; fixed when editing —
+  moving between calendars would need `events.move`). Saving into a hidden
+  calendar shows it.
+- **Agenda** (`A` → `App.agenda`): `view_days()` = `(day, row)` pairs for
+  `AGENDA_DAYS` from `selected_day` (one day when off), built with
+  `day_rows`; `view()` is its rows, so the cursor, `selected_row` and every
+  action work unchanged. An event spanning days appears once per day
+  (`selected_entry_day` says which). Leaving the agenda opens the selected
+  entry's day. Rendering: `ui::agenda_lines` (`ListLine::DayHeader`).
+- **Free time** (`f` → `Modal::Free(FreeState)`): `free_slots(mins)` is
+  pure, computed from loaded rows at draw time: busy = `my_rows()` timed,
+  not declined, not `transparency: transparent`; gaps within
+  `work_hours` (`TCALI_WORK_HOURS`, `parse_work_hours`) on weekdays over
+  `FREE_DAYS` from `free_from()` (now rounded up to the quarter hour, or
+  the open day if later). While it is open `needed_months` adds the
+  window's months. `Enter` → `FormState::new` prefilled with the gap.
+- **Free time with people:** `FreeState.with` (Tab toggles `typing`) →
+  `Job::FreeBusy{ids}` → `free_busy` (`POST /freeBusy`, ≤ 50 ids a call,
+  `parse_free_busy`: `notFound` → "not shared with you") →
+  `FreeState.others_busy` (local) / `unknown`, applied only if `looked_up`
+  still matches. `free_slots_with(mins, others)` merges them into the busy
+  list. Booking pre-fills the form's guests.
+- **Settings:** `settings::load` → `App::apply_settings`, then env vars.
+  Problems → `App.notice`, drawn on the Google line until the next key (a
+  status message would be overwritten by the sign-in result at once).
+- **Offline copy:** `main` loads `cache.json` → `App::load_cache` (calendars
+  + rows, `cached_at` set, nothing marked loaded, so the refresh fetches all
+  and `merge` replaces). `loads_finished` without `load_failed` clears
+  `cached_at` and sets `cache_dirty`; `main` polls `take_cache()` and writes
+  it with `auth::write_private` (0600, atomic). `load_failed` is reset by
+  `refresh()` and the auto-refresh.
+- **New event / time fields:** `App::new_event_start` (today → next :00/:30
+  after `now`, other days → `work_hours.0`). Tab order is `FormField::ORDER`
+  (Title, Start, End, switches, …); `step_focus` calls
+  `TextInput::select_all` on Start/End, and a selected `TextInput` is
+  replaced by the next char (cleared by Backspace/Delete; any other key just
+  deselects). `nudge` keeps the selection.
+- **Form layout:** `ui::form_layout` — 19 rows; when the terminal is short
+  the error line and buttons stay pinned at the bottom and the 16 field
+  rows scroll to keep `focus_rows(focus)` visible (`▲ more` / `▼ more` in
+  the border).
+- **Search** (`/` → `Modal::Search(SearchState)` → `Job::Search` over the
+  shown, non-free/busy calendars → `events.list?q=` with `singleEvents`,
+  ±`SEARCH_DAYS`, at most `SEARCH_MAX_PAGES` pages each).
+  `search_rows` dedupes by id (first calendar wins) and folds each series to
+  one row (next occurrence not over, else the last). A result for a query
+  that is no longer the current one, or after closing, is dropped. Opening a
+  result → `select_day` + reselect (now or via `reselect_after_load`, which
+  carries the not-found message). Closing keeps it in `last_search`.
+- **Repeating events:** instances carry `recurringEventId` and
+  `originalStartTime` (`Event::is_recurring`). `e`/`d`/RSVP on one →
+  `Modal::Scope` → `run_scoped`:
+  - edit *this* = the instance (repeat fixed: "This occurrence only");
+    *all* = `LoadForEdit{series}` → `FormState.series = (id, day)` →
+    `Job::SaveSeries` → GET series → `series_payload` (series' first day +
+    the form's time and length) → PATCH. Changing the day is refused
+    in the form (shifting a `BYDAY` rule's start is ambiguous).
+  - delete *this* / *all* = `Job::Delete{scope}` on the instance / series id;
+    *following* = `Job::EndSeries` → `end_series`: GET the series; from its
+    first occurrence → DELETE it; else PATCH only `recurrence` with
+    `cut_recurrence` (drop `COUNT`/`UNTIL`, add `UNTIL` 1 s before the
+    occurrence in UTC, or the day before for all-day) under `If-Match`.
+  - RSVP *all* = `Respond` on the series id.
+  No "this and following" for edits: that needs splitting a series into
+  two (copying guests, calls…) — left to Google Calendar.
+- **Guests:** `FormState.guests` (typed list) vs `orig_guests`;
+  `EventPayload.guests` is `Some` only when the list changed. Create → plain
+  `attendees`; update → `update_event` GETs the event and sends
+  `merge_attendees` (kept guests exactly as read, new ones added, self /
+  organizer / rooms always kept) under `If-Match`. `notify` →
+  `sendUpdates=all|none` (always sent). Notify defaults: new event on; edit
+  off until the guest list changes; a manual toggle sticks.
+- **Repeat on create:** `Repeat` → `EventPayload.repeat` (`RRULE:` line) →
+  `recurrence: [rule]`; only for new or one-off events.
+- **Meet on save:** `EventPayload::add_meet` → `conferenceData.createRequest`
+  (`hangoutsMeet`, random `requestId`) and `conferenceDataVersion=1` on that
+  call only (0 otherwise, so PATCHes never touch an existing call). The form
+  shows "▶ Meet (kept)" and skips the switch when the event already has a call.
+- `J` = `next_call()`: rows with a call link, not ended, starting within
+  `JOIN_SOON_MINS`; closest start to now wins (back-to-back → the next one).
+- Worker panics are caught (`catch_unwind`) → "Operation failed: …". The
+  panic hook in `main.rs` stays silent for the thread named `tcali-worker` so
+  the message doesn't garble the alternate screen.
+- **Selection is derived, not stored on widgets:** `App::view()` filters
+  `rows` to `selected_day` and sorts (all-day first, then by start time);
+  `cursor` indexes it. (Python kept a CSS class on reused widgets and could
+  show two highlighted rows.)
+- **Effects vs jobs:** opening a URL / copying is an `Effect`
+  (`take_effects()`), run by `main.rs` on the UI thread — never queued behind
+  a slow API job. Jobs are only for API calls.
+- **Meeting links** (`links::meeting_link`) priority: `conferenceData` video
+  entry point → `hangoutLink` → known provider URL in `location` →
+  in `description`. `events.list` already returns these fields; no extra
+  request. URLs from events are untrusted (other people's invites):
+  `system::open_url` refuses anything but http/https. PATCH bodies never
+  include conferenceData/hangoutLink/location, so edits keep the call.
+- Rows keep the whole API `Event` (`Row::event`) for the details panel.
+- Focus: `Focus::{Events, Calendar, Strip}`. Calendar/Strip handle their own
+  keys first and fall through to the global keymap for the rest (so n/e/d/r/q
+  work everywhere). Modals swallow **all** keys except Ctrl-C.
+- `today` is injected (`App::new(today, auth_check)`) and refreshed each
+  tick in `main.rs`; tests use a fixed date (2026-02-03) and local-time event
+  fixtures, so the suite passes on any date and in any timezone (verified in
+  UTC, America/Los_Angeles, Pacific/Kiritimati).
+- `auth_check` is a boxed closure (`auth::auth_state`) — file-only, no
+  network; re-run after auth failures and successful refreshes.
+
+## Google Calendar API notes (learned live, 2026)
+
+- **All-day `end` is exclusive.** Store `last_day + 1`; the edit form shows
+  the inclusive last day (`model::form_fields_for`).
+- Timed events are sent as RFC 3339 **with the local offset** plus the IANA
+  zone (`iana-time-zone`). Python sent `tzname()` (e.g. "IST"), not IANA.
+- Edit uses PATCH. `event_body(.., for_patch=true)` nulls the unused
+  `date`/`dateTime` key (all-day ↔ timed switch) and always sends
+  `description` (so clearing it works).
+- HTTP 401 → token invalidated and request retried once; refresh
+  `invalid_grant` → falls back to the browser sign-in.
+- List: `list_range(from, to)` with `timeMin`/`timeMax` (local midnights),
+  `singleEvents=true` (recurring events are expanded into instances —
+  that is where the ~1400 birthday events come from), `orderBy=startTime`,
+  paged (cap 20 pages). `timeMin` filters by *end*, so an event that started
+  before the range but overlaps it is returned (deduped by id in `merge`).
+- `maxResults` is a hard cap, not a hint.
+- Calendar ids hold `@` and `#` (`en.indian#holiday@group.v.calendar.google.com`):
+  path segments are escaped with `url`'s `path_segments_mut` (`#` → `%23`).
+- `calendarList` `selected` = ticked in the web UI's list; `accessRole`:
+  `owner`, `writer`, `reader`, `freeBusyReader` (events have no title).
+- `events.quickAdd` is a bodiless POST: send `Content-Length: 0` (`.body("")`)
+  or Google answers HTTP 411.
+- `q` searches summary, description, location and attendees. With
+  `singleEvents=true` every occurrence of a series is a hit (hence the
+  page cap and the folding).
+- `attendees` is replaced wholesale on PATCH: always merge with a fresh copy.
+- A series' `UNTIL` must be UTC (`…Z`) for timed events (RFC 5545, when
+  `DTSTART` has a zone), a date for all-day ones; `COUNT` and `UNTIL` can't
+  both be set.
+
+## Constraints / open items
+
+- **Live Google testing is the USER's job.** Agents must not authenticate,
+  open browsers for OAuth, or touch the real calendar. When running the
+  binary for a smoke test, use `TCALI_DIR=<empty dir>` so it has no token and
+  makes no network calls.
+- Not done: editing "this and following" occurrences, moving a series to
+  another day, changing a series' repeat rule, moving an event to another
+  calendar (`events.move`), guest permissions (`guestsCanModify`…).
+- Your own free time uses loaded events of shown calendars you own (not
+  freeBusy); other people go through freeBusy.
+
+## Planned: pick people by name (agreed 2026-12-22, postponed)
+
+Typing full emails into Guests / the free-time "With" field is the pain.
+Plan: type part of a name, choose from a list under the field (`↑`/`↓`,
+`Tab`/`Enter` adds); the field shows names, emails stay behind them; a full
+email still works. Same picker in the event form and in free time.
+
+Sources, cheapest first:
+1. **People from your calendar** (no setup): every attendee / organizer of
+   loaded and cached events (`Attendee.email` + `display_name` already
+   parsed), ranked by how often and how recently you met them; works
+   offline. Skip `resource` attendees and yourself.
+2. **Your domain** (no setup): a bare name like `ravi` offers
+   `ravi@<your domain>`, from your own address. Offered, never added
+   silently.
+3. **Named groups** in `settings.toml`, e.g. `[groups]` /
+   `design = "a@x, b@x"`: typing `design` adds them all (the settings
+   parser needs `[section]` support).
+4. **Organization directory** (optional, later): People API
+   `searchDirectoryPeople` / contacts. Needs the People API enabled, an
+   extra scope (`directory.readonly` / `contacts.readonly`) and a fresh
+   sign-in for everyone, so it would be opt-in.
+
+Recommended: 1–3 first; 4 only if people ask for it.
+
+## Conventions
+
+- UI code never calls the API; new API calls → method on `CalendarBackend`
+  + `Job` variant + `execute` arm + `apply` arm + fake in `tests/app/main.rs`.
+- `AuthError` → `ApiError::Auth` (status row re-checked), everything else →
+  `ApiError::Api`. Status shows the first line of the message only.
+- Tests stay offline (fake backend, or the local mock in
+  `tests/google_api.rs`, which never creates a `credentials.json`, so a
+  browser sign-in can't start).
+- Status texts are asserted in tests; change both together.

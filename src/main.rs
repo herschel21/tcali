@@ -1,0 +1,140 @@
+//! Entry point: run the TCALI TUI.
+
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+
+use chrono::Local;
+use ratatui::crossterm::event::{self, Event, KeyEventKind};
+
+use tcali::app::{App, Effect, Job, JobResult};
+use tcali::auth::{Paths, auth_state, load_calendar_prefs, save_calendar_prefs};
+use tcali::calendar::GoogleCalendar;
+use tcali::{cache, settings, system, ui, worker};
+
+fn main() -> std::io::Result<()> {
+    if std::env::args().any(|a| a == "--version" || a == "-V") {
+        println!("tcali {}", tcali::VERSION);
+        return Ok(());
+    }
+    let paths = Paths::from_env();
+
+    let worker_paths = paths.clone();
+    let (jobs, results) = worker::spawn(move |progress: Sender<JobResult>| {
+        GoogleCalendar::new(
+            worker_paths,
+            Box::new(move |msg: &str| {
+                let _ = progress.send(JobResult::Progress(msg.to_string()));
+            }),
+        )
+    });
+
+    let mut terminal = ratatui::init();
+    // ratatui::init's hook restores the terminal on a panic; stay silent for
+    // worker panics, which the worker reports in the status bar instead.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if std::thread::current().name() != Some(worker::WORKER_THREAD) {
+            default_hook(info);
+        }
+    }));
+
+    let prefs_path = paths.calendar_prefs.clone();
+    let cache_path = paths.cache.clone();
+    let settings_path = paths.settings.clone();
+    let mut app = App::new(
+        Local::now().date_naive(),
+        Box::new(move || auth_state(&paths)),
+    );
+    app.cal_prefs = load_calendar_prefs(&prefs_path);
+    let (user_settings, problems) = settings::load(&settings_path);
+    app.apply_settings(&user_settings);
+    if let Some(mins) = std::env::var("TCALI_REMIND_MINS")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+    {
+        app.remind_mins = mins;
+    }
+    if let Some(hours) = std::env::var("TCALI_WORK_HOURS")
+        .ok()
+        .and_then(|v| tcali::app::parse_work_hours(&v))
+    {
+        app.work_hours = hours;
+    }
+    app.tick(Local::now().naive_local());
+    if let Some(saved) = cache::load(&cache_path) {
+        app.load_cache(saved);
+    }
+    app.refresh();
+    if let Some(first) = problems.first() {
+        let more = match problems.len() {
+            1 => String::new(),
+            n => format!(" (and {} more)", n - 1),
+        };
+        app.notice = Some(format!("settings.toml {first}{more}"));
+    }
+    let result = run(
+        &mut terminal,
+        &mut app,
+        &jobs,
+        &results,
+        &prefs_path,
+        &cache_path,
+    );
+    ratatui::restore();
+    result
+}
+
+fn run(
+    terminal: &mut ratatui::DefaultTerminal,
+    app: &mut App,
+    jobs: &Sender<Job>,
+    results: &std::sync::mpsc::Receiver<JobResult>,
+    prefs_path: &std::path::Path,
+    cache_path: &std::path::Path,
+) -> std::io::Result<()> {
+    while !app.quit {
+        app.tick(Local::now().naive_local());
+        for job in app.take_jobs() {
+            if jobs.send(job).is_err() {
+                app.set_status("The API worker stopped; restart TCALI.", true);
+            }
+        }
+        for effect in app.take_effects() {
+            match effect {
+                Effect::OpenUrl(url) => {
+                    if !system::open_url(&url) {
+                        app.set_status(format!("Could not open a browser. Link: {url}"), true);
+                    }
+                }
+                Effect::Notify { title, body } => {
+                    system::notify(&title, &body);
+                }
+                Effect::SaveCalendarPrefs(prefs) => {
+                    if let Err(e) = save_calendar_prefs(prefs_path, &prefs) {
+                        app.set_status(format!("Could not save calendar choices: {e}"), true);
+                    }
+                }
+                Effect::Copy(text) => {
+                    let how = system::copy_to_clipboard(&text);
+                    app.set_status(format!("Link copied to the {how}."), false);
+                }
+            }
+        }
+        while let Ok(r) = results.try_recv() {
+            app.apply(r);
+        }
+        if let Some(saved) = app.take_cache()
+            && let Err(e) = cache::save(cache_path, &saved)
+        {
+            app.set_status(format!("Could not save the offline copy: {e}"), true);
+        }
+        terminal.draw(|f| ui::draw(f, app))?;
+        if event::poll(Duration::from_millis(100))?
+            && let Event::Key(key) = event::read()?
+            && key.kind != KeyEventKind::Release
+        {
+            app.handle_key(key);
+        }
+    }
+    Ok(())
+}

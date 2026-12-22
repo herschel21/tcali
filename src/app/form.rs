@@ -1,0 +1,676 @@
+//! The new / edit event form: its state, validation and keys.
+
+use super::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormField {
+    Title,
+    AllDay,
+    Meet,
+    Calendar,
+    Repeat,
+    Start,
+    End,
+    Guests,
+    Notify,
+    Description,
+    Cancel,
+    Save,
+}
+
+impl FormField {
+    const ORDER: [FormField; 12] = [
+        FormField::Title,
+        FormField::Start,
+        FormField::End,
+        FormField::AllDay,
+        FormField::Meet,
+        FormField::Calendar,
+        FormField::Repeat,
+        FormField::Guests,
+        FormField::Notify,
+        FormField::Description,
+        FormField::Cancel,
+        FormField::Save,
+    ];
+
+    fn step(self, delta: isize) -> FormField {
+        let i = Self::ORDER.iter().position(|f| *f == self).unwrap_or(0) as isize;
+        let n = Self::ORDER.len() as isize;
+        Self::ORDER[(i + delta).rem_euclid(n) as usize]
+    }
+}
+
+/// A calendar the form can save into: `(id, name)`.
+pub type CalendarChoice = (String, String);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormState {
+    pub title: TextInput,
+    pub start: TextInput,
+    pub end: TextInput,
+    pub description: TextInput,
+    pub all_day: bool,
+    /// Add a Google Meet link on save.
+    pub meet: bool,
+    /// The event already has a call (its provider): the Meet switch is
+    /// replaced by "kept" and skipped.
+    pub has_call: Option<String>,
+    /// Calendars to choose from (one, fixed, when editing).
+    pub calendars: Vec<CalendarChoice>,
+    pub calendar: usize,
+    pub focus: FormField,
+    pub error: String,
+    /// `Some(id)` when editing an existing event.
+    pub editing: Option<String>,
+    /// For `today` / `tomorrow`.
+    pub today: NaiveDate,
+    /// Day a bare time refers to (the event's or the open day).
+    pub anchor: NaiveDate,
+    /// Times kept when only a day is typed.
+    keep_start: NaiveTime,
+    keep_end: NaiveTime,
+    /// Last start that parsed: when the start changes, the end moves with
+    /// it so the length stays the same.
+    last_start: Option<NaiveDateTime>,
+    /// Guest emails, as typed (comma or space separated).
+    pub guests: TextInput,
+    /// The guest list as loaded (to tell whether it changed).
+    pub orig_guests: Vec<String>,
+    /// Email the guests on save.
+    pub notify: bool,
+    /// The user set `notify` themselves: stop following the guest list.
+    notify_touched: bool,
+    pub repeat: Repeat,
+    /// Repeat can't be changed here: why (e.g. "this occurrence only").
+    pub repeat_note: Option<&'static str>,
+    /// Editing every occurrence: the series id, and the occurrence's day
+    /// (the series keeps its days; only the time can change).
+    pub series: Option<(String, NaiveDate)>,
+}
+
+/// Minutes `[` / `]` move a time by (all-day: one day).
+pub const NUDGE_MINS: i64 = 15;
+
+impl FormState {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        title: &str,
+        start: &str,
+        end: &str,
+        desc: &str,
+        all_day: bool,
+        editing: Option<String>,
+        today: NaiveDate,
+        calendars: Vec<CalendarChoice>,
+    ) -> Self {
+        let mut f = FormState {
+            title: TextInput::new(title),
+            start: TextInput::new(start),
+            end: TextInput::new(end),
+            description: TextInput::new(desc),
+            all_day,
+            meet: false,
+            has_call: None,
+            calendars,
+            calendar: 0,
+            focus: FormField::Title,
+            error: String::new(),
+            editing,
+            today,
+            anchor: today,
+            keep_start: NaiveTime::from_hms_opt(9, 0, 0).expect("time"),
+            keep_end: NaiveTime::from_hms_opt(10, 0, 0).expect("time"),
+            last_start: None,
+            guests: TextInput::default(),
+            orig_guests: Vec::new(),
+            notify: true,
+            notify_touched: false,
+            repeat: Repeat::Never,
+            repeat_note: None,
+            series: None,
+        };
+        // Read the initial values against themselves.
+        let canon = |t: &str| model::parse_event_time(t, all_day);
+        if let Some(s) = canon(start) {
+            f.anchor = s.date();
+            if !all_day {
+                f.keep_start = s.time();
+            }
+        }
+        if let Some(e) = canon(end).filter(|_| !all_day) {
+            f.keep_end = e.time();
+        }
+        f.last_start = f.parsed_start();
+        f
+    }
+
+    pub fn input(&self, field: FormField) -> Option<&TextInput> {
+        match field {
+            FormField::Title => Some(&self.title),
+            FormField::Start => Some(&self.start),
+            FormField::End => Some(&self.end),
+            FormField::Guests => Some(&self.guests),
+            FormField::Description => Some(&self.description),
+            _ => None,
+        }
+    }
+
+    fn focused_input_mut(&mut self) -> Option<&mut TextInput> {
+        match self.focus {
+            FormField::Title => Some(&mut self.title),
+            FormField::Start => Some(&mut self.start),
+            FormField::End => Some(&mut self.end),
+            FormField::Guests => Some(&mut self.guests),
+            FormField::Description => Some(&mut self.description),
+            _ => None,
+        }
+    }
+
+    /// Fill in an existing event's guests (an edit emails nobody unless
+    /// the guest list changes, or the user asks).
+    pub fn set_guests(&mut self, emails: Vec<String>) {
+        self.guests = TextInput::new(&emails.join(", "));
+        self.orig_guests = emails;
+        self.notify = false;
+    }
+
+    /// The guest list differs from the loaded one (ignoring case and order).
+    pub fn guests_changed(&self) -> bool {
+        let norm = |v: &[String]| {
+            let mut v: Vec<String> = v.iter().map(|e| e.to_ascii_lowercase()).collect();
+            v.sort();
+            v
+        };
+        norm(&split_guests(&self.guests.value)) != norm(&self.orig_guests)
+    }
+
+    /// The "Email guests" switch applies (there are or were guests).
+    pub fn notify_shown(&self) -> bool {
+        !split_guests(&self.guests.value).is_empty() || !self.orig_guests.is_empty()
+    }
+
+    /// After the guest list changed: new events email guests; an edit
+    /// emails them once the list changes — unless the user decided.
+    fn guests_edited(&mut self) {
+        if !self.notify_touched {
+            self.notify = self.editing.is_none() || self.guests_changed();
+        }
+    }
+
+    fn toggle_notify(&mut self) {
+        if self.notify_shown() {
+            self.notify = !self.notify;
+            self.notify_touched = true;
+        }
+    }
+
+    /// Can the repeat rule be chosen (new event, or a one-off event)?
+    pub fn repeat_choosable(&self) -> bool {
+        self.repeat_note.is_none()
+    }
+
+    /// `Weekly on Tuesday`, … for the current start.
+    pub fn repeat_label(&self) -> String {
+        if let Some(note) = self.repeat_note {
+            return note.to_string();
+        }
+        let day = self.parsed_start().map_or(self.anchor, |s| s.date());
+        self.repeat.label(day)
+    }
+
+    fn cycle_repeat(&mut self, delta: isize) {
+        if self.repeat_choosable() {
+            self.repeat = self.repeat.step(delta);
+        }
+    }
+
+    fn ctx(&self) -> Ctx {
+        Ctx {
+            today: self.today,
+            anchor: self.anchor,
+            time: self.keep_start,
+        }
+    }
+
+    /// The start as typed, understood (`None` if not).
+    pub fn parsed_start(&self) -> Option<NaiveDateTime> {
+        when::parse_start(&self.start.value, self.all_day, self.ctx())
+    }
+
+    /// The end as typed, read against the current start.
+    pub fn parsed_end(&self) -> Option<NaiveDateTime> {
+        self.end_against(self.parsed_start()?)
+    }
+
+    fn end_against(&self, start: NaiveDateTime) -> Option<NaiveDateTime> {
+        when::parse_end(
+            &self.end.value,
+            self.all_day,
+            start,
+            self.keep_end,
+            self.today,
+        )
+    }
+
+    /// What the start field means, e.g. `Thu 05 Feb 2026, 14:30`.
+    pub fn start_preview(&self) -> Option<String> {
+        self.parsed_start().map(|s| when::describe(s, self.all_day))
+    }
+
+    /// What the end field means, with the length: `…, 15:30 · 1 h`.
+    pub fn end_preview(&self) -> Option<String> {
+        let s = self.parsed_start()?;
+        let e = self.end_against(s)?;
+        if self.all_day && e.date() < s.date() || !self.all_day && e <= s {
+            return None;
+        }
+        Some(format!(
+            "{} · {}",
+            when::describe(e, self.all_day),
+            when::length_text(s, e, self.all_day)
+        ))
+    }
+
+    /// After the start text changed: move a fixed end by the same amount
+    /// (a `+1h` end follows by itself).
+    fn follow_start(&mut self) {
+        let Some(new) = self.parsed_start() else {
+            return;
+        };
+        if let Some(old) = self.last_start
+            && old != new
+            && !self.end.value.trim_start().starts_with('+')
+            && let Some(old_end) = self.end_against(old)
+        {
+            let moved = new + (old_end - old);
+            self.end = TextInput::new(&when::canonical(moved, self.all_day));
+            self.keep_end = moved.time();
+        }
+        self.keep_start = new.time();
+        self.last_start = Some(new);
+    }
+
+    /// `[` / `]` on the start or end field.
+    fn nudge(&mut self, steps: i64) {
+        let delta = if self.all_day {
+            Duration::days(steps)
+        } else {
+            Duration::minutes(steps * NUDGE_MINS)
+        };
+        match self.focus {
+            FormField::Start => match self.parsed_start() {
+                Some(s) => {
+                    let selected = self.start.selected;
+                    self.start = TextInput::new(&when::canonical(s + delta, self.all_day));
+                    self.start.selected = selected;
+                    self.follow_start();
+                }
+                None => self.error = "Start: fix the time first, then nudge it.".into(),
+            },
+            FormField::End => match self.parsed_end() {
+                Some(e) => {
+                    let selected = self.end.selected;
+                    self.end = TextInput::new(&when::canonical(e + delta, self.all_day));
+                    self.end.selected = selected;
+                    self.keep_end = (e + delta).time();
+                }
+                None => self.error = "End: fix the time first, then nudge it.".into(),
+            },
+            _ => {}
+        }
+    }
+
+    pub fn calendar_id(&self) -> String {
+        self.calendars
+            .get(self.calendar)
+            .map(|c| c.0.clone())
+            .unwrap_or_else(|| "primary".into())
+    }
+
+    pub fn calendar_name(&self) -> &str {
+        self.calendars
+            .get(self.calendar)
+            .map_or("Calendar", |c| c.1.as_str())
+    }
+
+    /// Can the calendar be changed (new event, more than one writable)?
+    pub fn calendar_choosable(&self) -> bool {
+        self.editing.is_none() && self.calendars.len() > 1
+    }
+
+    fn cycle_calendar(&mut self, delta: isize) {
+        if self.calendar_choosable() {
+            let n = self.calendars.len() as isize;
+            self.calendar = (self.calendar as isize + delta).rem_euclid(n) as usize;
+        }
+    }
+
+    pub fn validate(&self) -> Result<EventPayload, String> {
+        let title = self.title.value.trim();
+        if title.is_empty() {
+            return Err("Title is required.".into());
+        }
+        let start = self.parsed_start().ok_or_else(|| {
+            if self.start.value.trim().is_empty() {
+                "Start is empty.".to_string()
+            } else if self.all_day {
+                format!(
+                    "Start: can't read \"{}\" — try 2026-02-05, fri or tomorrow.",
+                    self.start.value.trim()
+                )
+            } else {
+                format!(
+                    "Start: can't read \"{}\" — try 14:30, 2pm or tomorrow 9am.",
+                    self.start.value.trim()
+                )
+            }
+        })?;
+        let end = self.end_against(start).ok_or_else(|| {
+            if self.end.value.trim().is_empty() {
+                "End is empty.".to_string()
+            } else if self.all_day {
+                format!(
+                    "End: can't read \"{}\" — try a date or +3d.",
+                    self.end.value.trim()
+                )
+            } else {
+                format!(
+                    "End: can't read \"{}\" — try 15:00 or +1h.",
+                    self.end.value.trim()
+                )
+            }
+        })?;
+        if self.all_day {
+            // The form's all-day end is the inclusive last day, so equal is fine.
+            if end.date() < start.date() {
+                return Err("End date must not be before start.".into());
+            }
+        } else if end <= start {
+            return Err("End must be after start.".into());
+        }
+        if let Some((_, day)) = &self.series
+            && start.date() != *day
+        {
+            return Err(
+                "All events keep their days here — change the time, or move the series in Google Calendar."
+                    .into(),
+            );
+        }
+        let guests = split_guests(&self.guests.value);
+        if let Some(bad) = guests.iter().find(|g| !looks_like_email(g)) {
+            return Err(format!("Guests: \"{bad}\" isn't an email address."));
+        }
+        let had_guests = !guests.is_empty() || !self.orig_guests.is_empty();
+        Ok(EventPayload {
+            title: title.to_string(),
+            start,
+            end,
+            description: self.description.value.trim().to_string(),
+            all_day: self.all_day,
+            add_meet: self.meet && self.has_call.is_none(),
+            calendar: self.calendar_id(),
+            notify: self.notify && had_guests,
+            guests: self.guests_changed().then_some(guests),
+            repeat: self
+                .repeat_choosable()
+                .then(|| self.repeat.rrule().map(str::to_string))
+                .flatten(),
+        })
+    }
+
+    /// Move focus, skipping switches that do not apply. Tabbing into a
+    /// time selects it, so typing `3pm` replaces it.
+    fn step_focus(&mut self, delta: isize) {
+        for input in [&mut self.start, &mut self.end] {
+            input.selected = false;
+        }
+        loop {
+            self.focus = self.focus.step(delta);
+            let skip = match self.focus {
+                FormField::Meet => self.has_call.is_some(),
+                FormField::Calendar => !self.calendar_choosable(),
+                FormField::Repeat => !self.repeat_choosable(),
+                FormField::Notify => !self.notify_shown(),
+                _ => false,
+            };
+            if !skip {
+                break;
+            }
+        }
+        match self.focus {
+            FormField::Start => self.start.select_all(),
+            FormField::End => self.end.select_all(),
+            _ => {}
+        }
+    }
+
+    fn toggle_meet(&mut self) {
+        if self.has_call.is_none() {
+            self.meet = !self.meet;
+        }
+    }
+}
+
+impl App {
+    /// An empty new-event form (Meet on if the settings say so).
+    pub(super) fn blank_form(&self, start: &str, end: &str) -> FormState {
+        let mut f = FormState::new(
+            "",
+            start,
+            end,
+            "",
+            false,
+            None,
+            self.today,
+            self.writable_choices(),
+        );
+        f.meet = self.meet_by_default;
+        f
+    }
+
+    /// A new event on the open day: today from the next half hour, other
+    /// days from the start of working hours; an hour long.
+    pub fn new_event(&mut self) {
+        let start = self.new_event_start();
+        let f = self.blank_form(
+            &when::canonical(start, false),
+            &when::canonical(start + Duration::hours(1), false),
+        );
+        self.modal = Some(Modal::Form(f));
+    }
+
+    pub fn new_event_start(&self) -> NaiveDateTime {
+        let d = self.selected_day;
+        if d == self.today && self.now.date() == d {
+            next_half_hour(self.now)
+        } else {
+            let hour = NaiveTime::from_hms_opt(self.work_hours.0.min(23), 0, 0).expect("hour");
+            d.and_time(hour)
+        }
+    }
+
+    pub(super) fn form_key(&mut self, key: KeyEvent) {
+        enum Act {
+            None,
+            Cancel,
+            Save,
+        }
+        let Some(Modal::Form(f)) = &mut self.modal else {
+            return;
+        };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let act = match key.code {
+            KeyCode::Esc => Act::Cancel,
+            KeyCode::Char('s') if ctrl => Act::Save,
+            KeyCode::Tab | KeyCode::Down => {
+                f.step_focus(1);
+                Act::None
+            }
+            KeyCode::BackTab | KeyCode::Up => {
+                f.step_focus(-1);
+                Act::None
+            }
+            KeyCode::Char('[') | KeyCode::Char(']')
+                if matches!(f.focus, FormField::Start | FormField::End) =>
+            {
+                f.error.clear();
+                f.nudge(if key.code == KeyCode::Char('[') {
+                    -1
+                } else {
+                    1
+                });
+                Act::None
+            }
+            KeyCode::Enter => match f.focus {
+                FormField::Cancel => Act::Cancel,
+                FormField::AllDay => {
+                    f.all_day = !f.all_day;
+                    Act::None
+                }
+                FormField::Calendar => {
+                    f.cycle_calendar(1);
+                    Act::None
+                }
+                FormField::Repeat => {
+                    f.cycle_repeat(1);
+                    Act::None
+                }
+                FormField::Notify => {
+                    f.toggle_notify();
+                    Act::None
+                }
+                FormField::Meet => {
+                    f.toggle_meet();
+                    Act::None
+                }
+                _ => Act::Save,
+            },
+            _ => {
+                let focus = f.focus;
+                if let Some(input) = f.focused_input_mut() {
+                    input.handle(key);
+                    match focus {
+                        FormField::Start => f.follow_start(),
+                        FormField::Guests => f.guests_edited(),
+                        _ => {}
+                    }
+                    Act::None
+                } else if matches!(f.focus, FormField::Calendar | FormField::Repeat)
+                    && matches!(
+                        key.code,
+                        KeyCode::Left
+                            | KeyCode::Right
+                            | KeyCode::Char('h')
+                            | KeyCode::Char('l')
+                            | KeyCode::Char(' ')
+                    )
+                {
+                    let delta = if matches!(key.code, KeyCode::Left | KeyCode::Char('h')) {
+                        -1
+                    } else {
+                        1
+                    };
+                    if f.focus == FormField::Repeat {
+                        f.cycle_repeat(delta);
+                    } else {
+                        f.cycle_calendar(delta);
+                    }
+                    Act::None
+                } else {
+                    match key.code {
+                        // `a` toggles all-day only off the text fields, so
+                        // typing an 'a' into a field is never hijacked.
+                        KeyCode::Char('a') => {
+                            f.all_day = !f.all_day;
+                            Act::None
+                        }
+                        KeyCode::Char('m') => {
+                            f.toggle_meet();
+                            Act::None
+                        }
+                        KeyCode::Char(' ') => match f.focus {
+                            FormField::Cancel => Act::Cancel,
+                            FormField::Save => Act::Save,
+                            FormField::Meet => {
+                                f.toggle_meet();
+                                Act::None
+                            }
+                            FormField::Notify => {
+                                f.toggle_notify();
+                                Act::None
+                            }
+                            _ => {
+                                f.all_day = !f.all_day;
+                                Act::None
+                            }
+                        },
+                        KeyCode::Left
+                        | KeyCode::Right
+                        | KeyCode::Char('h')
+                        | KeyCode::Char('l')
+                            if matches!(f.focus, FormField::Cancel | FormField::Save) =>
+                        {
+                            f.focus = if f.focus == FormField::Cancel {
+                                FormField::Save
+                            } else {
+                                FormField::Cancel
+                            };
+                            Act::None
+                        }
+                        _ => Act::None,
+                    }
+                }
+            }
+        };
+        match act {
+            Act::Cancel => self.modal = None,
+            Act::Save => self.save_form(),
+            Act::None => {}
+        }
+    }
+
+    pub(super) fn save_form(&mut self) {
+        let Some(Modal::Form(f)) = &mut self.modal else {
+            return;
+        };
+        match f.validate() {
+            Err(msg) => f.error = msg,
+            Ok(payload) => {
+                let id = f.editing.clone();
+                let series = f.series.clone();
+                self.modal = None;
+                match (id, series) {
+                    (_, Some((series_id, _))) => self.submit(
+                        Job::SaveSeries {
+                            cal: payload.calendar.clone(),
+                            series_id,
+                            payload,
+                        },
+                        "Updating all events…",
+                    ),
+                    (id, None) => {
+                        let msg = if id.is_some() {
+                            "Updating event…"
+                        } else {
+                            "Creating event…"
+                        };
+                        self.submit(Job::Save { id, payload }, msg);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `t` rounded up to the next :00 or :30.
+pub fn next_half_hour(t: NaiveDateTime) -> NaiveDateTime {
+    let t = t
+        .with_second(0)
+        .and_then(|t| t.with_nanosecond(0))
+        .unwrap_or(t);
+    match t.minute() % 30 {
+        0 => t,
+        past => t + Duration::minutes((30 - past) as i64),
+    }
+}

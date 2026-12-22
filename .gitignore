@@ -1,0 +1,14 @@
+# Secrets — never commit
+credentials.json
+token.json
+token.json.tmp
+
+# Local settings and data (cache.json holds your events)
+calendars.json
+calendars.json.tmp
+cache.json
+cache.json.tmp
+settings.toml
+
+# Rust
+/target/

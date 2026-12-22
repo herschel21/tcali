@@ -1,0 +1,1715 @@
+//! Rendering with ratatui. Pure: reads `App`, writes a frame.
+//!
+//! ```text
+//! ┌ TCALI ───────────────────────────────────────────────────────────────┐
+//! │ Google: Connected                                                    │
+//! ├╭───────────────────────╮─────────────────────────────────────────────┤
+//! ││     February 2026     │ TODAY · Tue, 2026-02-03                     │
+//! ││ Mo Tu We Th Fr Sa Su  │ ALL-DAY                                     │
+//! ││                    1  │   ALL DAY  Holiday                          │
+//! ││  2  3· 4  5  6  7  8  │ TIMED                                       │
+//! ││  …                    │   09:00 – 10:00  Team Meeting               │
+//! │╰───────────────────────╯                                             │
+//! │  MON 2   TUE 3   WED 4   …               (7-day week strip)          │
+//! │ Selected: Team Meeting · 09:00 – 10:00   (status bar)                │
+//! └ [ ] day · h/l week · t today · n new · … (key hints) ────────────────┘
+//! ```
+
+use chrono::{Datelike, Duration, NaiveDate};
+use ratatui::Frame;
+use ratatui::layout::{Alignment, Constraint, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
+
+use crate::app::{
+    App, ConfirmState, DetailsState, FREE_DAYS, Focus, FormField, FormState, FreeState, Modal,
+    Phase, Scope, ScopeAction, ScopeState, SearchState, TextInput,
+};
+use crate::auth::AuthState;
+use crate::links;
+use crate::model::{self, day_header_text, month_name};
+
+// -- theme ("tcali") -----------------------------------------------------------
+
+pub const PRIMARY: Color = Color::Rgb(0x4f, 0x7c, 0xff);
+pub const ACCENT: Color = Color::Rgb(0x7f, 0xd1, 0xff);
+pub const SUCCESS: Color = Color::Rgb(0x3f, 0xbf, 0x6f);
+pub const ERROR: Color = Color::Rgb(0xff, 0x5c, 0x5c);
+pub const WARNING: Color = Color::Rgb(0xe8, 0xb9, 0x3e);
+pub const FG: Color = Color::Rgb(0xdb, 0xe2, 0xf0);
+pub const BG: Color = Color::Rgb(0x0d, 0x12, 0x20);
+pub const SURFACE: Color = Color::Rgb(0x13, 0x1a, 0x2e);
+pub const PANEL: Color = Color::Rgb(0x1a, 0x23, 0x40);
+/// `$primary 35%` over the surface.
+pub const TODAY_BG: Color = Color::Rgb(0x28, 0x3c, 0x77);
+pub const INPUT_BG: Color = Color::Rgb(0x0f, 0x15, 0x28);
+pub const INPUT_FOCUS_BG: Color = Color::Rgb(0x22, 0x30, 0x5a);
+/// Call tag on a selected (primary-blue) row.
+pub const BG_ON_PRIMARY: Color = Color::Rgb(0xd6, 0xff, 0xe4);
+pub const DIM: Color = Color::Rgb(0x8a, 0x93, 0xa8);
+pub const FAINT: Color = Color::Rgb(0x4a, 0x52, 0x68);
+
+const CAL_WIDTH: u16 = 25;
+const WEEK_CELL_WIDTH: u16 = 10;
+
+fn bold() -> Style {
+    Style::new().add_modifier(Modifier::BOLD)
+}
+
+// -- pure view models (also used by the tests) ---------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CalCell {
+    pub day: Option<NaiveDate>,
+    pub today: bool,
+    pub selected: bool,
+    pub has_event: bool,
+    pub focused: bool,
+}
+
+/// The 6×7 mini-calendar grid (Monday first) for the month the app shows.
+pub fn mini_cal_cells(app: &App) -> Vec<CalCell> {
+    let first = NaiveDate::from_ymd_opt(app.cal_year, app.cal_month, 1).expect("valid month");
+    let offset = first.weekday().num_days_from_monday() as i64;
+    let days = model::days_in_month(app.cal_year, app.cal_month) as i64;
+    let events = app.event_days();
+    (0..42)
+        .map(|i| {
+            let n = i - offset;
+            if (0..days).contains(&n) {
+                let d = first + Duration::days(n);
+                CalCell {
+                    day: Some(d),
+                    today: d == app.today,
+                    selected: d == app.selected_day,
+                    has_event: events.contains(&d),
+                    focused: app.focus == Focus::Calendar && d == app.cal_cursor,
+                }
+            } else {
+                CalCell {
+                    day: None,
+                    today: false,
+                    selected: false,
+                    has_event: false,
+                    focused: false,
+                }
+            }
+        })
+        .collect()
+}
+
+pub fn cal_cell_text(c: &CalCell) -> String {
+    match c.day {
+        Some(d) => format!("{:>2}{}", d.day(), if c.has_event { "·" } else { " " }),
+        None => "   ".into(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ListLine {
+    DayTitle(String),
+    /// A day's heading inside the agenda.
+    DayHeader(String),
+    Section(&'static str),
+    Row {
+        time: String,
+        summary: String,
+        selected: bool,
+        /// Call provider ("Meet", "Zoom", …) when the event has a call link.
+        call: Option<String>,
+        phase: Phase,
+        /// You declined: struck through and dimmed.
+        declined: bool,
+        /// Event / calendar colour (the bar at the left).
+        color: Option<(u8, u8, u8)>,
+        /// One occurrence of a repeating event (`↻`).
+        recurring: bool,
+    },
+    /// The current-time marker (today only), e.g. `now 10:42`.
+    Now(String),
+    Empty(String),
+}
+
+fn list_row(app: &App, r: &crate::app::Row, d: NaiveDate, selected: bool) -> ListLine {
+    ListLine::Row {
+        time: r.time_on(d),
+        summary: r.title_on(d),
+        selected,
+        call: links::meeting_link(&r.event).map(|m| m.label),
+        phase: r.phase(app.now),
+        declined: r.declined,
+        color: app.row_color(r),
+        recurring: r.event.is_recurring(),
+    }
+}
+
+/// The agenda: `app.agenda_days` days from the open day, a heading per day
+/// with events (empty days are skipped), and the now line in today's.
+fn agenda_lines(app: &App) -> (Vec<ListLine>, Option<usize>) {
+    let first = app.selected_day;
+    let days = app.agenda_days;
+    let last = first + Duration::days(days - 1);
+    let mut lines = vec![ListLine::DayTitle(format!(
+        "AGENDA · {} – {}",
+        first.format("%a %d %b"),
+        last.format("%a %d %b %Y")
+    ))];
+    let entries = app.view_days();
+    if entries.is_empty() {
+        lines.push(ListLine::Empty(if app.range_loading(first, days) {
+            "Loading…".into()
+        } else if days == 14 {
+            "Nothing in these two weeks.".into()
+        } else {
+            format!("Nothing in these {days} days.")
+        }));
+        return (lines, None);
+    }
+    let now_line = || ListLine::Now(format!("now {}", app.now.format("%H:%M")));
+    let mut now_shown = false;
+    let mut today_timed = false;
+    let mut cursor_line = None;
+    let mut day = None;
+    for (i, (d, r)) in entries.iter().enumerate() {
+        if day != Some(*d) {
+            if day == Some(app.today) && today_timed && !now_shown {
+                lines.push(now_line());
+                now_shown = true;
+            }
+            lines.push(ListLine::DayHeader(day_header_text(*d, app.today)));
+            day = Some(*d);
+        }
+        if *d == app.today && !r.all_day_on(*d) {
+            today_timed = true;
+            if !now_shown && r.phase(app.now) == Phase::Upcoming {
+                lines.push(now_line());
+                now_shown = true;
+            }
+        }
+        if i == app.cursor {
+            cursor_line = Some(lines.len());
+        }
+        lines.push(list_row(app, r, *d, i == app.cursor));
+    }
+    if day == Some(app.today) && today_timed && !now_shown {
+        lines.push(now_line());
+    }
+    (lines, cursor_line)
+}
+
+/// The right pane's lines, and which line holds the cursor.
+pub fn event_list_lines(app: &App) -> (Vec<ListLine>, Option<usize>) {
+    if app.agenda {
+        return agenda_lines(app);
+    }
+    let mut lines = vec![ListLine::DayTitle(day_header_text(
+        app.selected_day,
+        app.today,
+    ))];
+    let view = app.view();
+    if view.is_empty() {
+        lines.push(ListLine::Empty(if app.day_loading(app.selected_day) {
+            "Loading…".into()
+        } else {
+            "No events.".into()
+        }));
+        return (lines, None);
+    }
+    let is_today = app.selected_day == app.today;
+    let now_line = || ListLine::Now(format!("now {}", app.now.format("%H:%M")));
+    let mut now_shown = false;
+    let mut cursor_line = None;
+    let mut in_timed = false;
+    let d = app.selected_day;
+    for (i, r) in view.iter().enumerate() {
+        if i == 0 && r.all_day_on(d) {
+            lines.push(ListLine::Section("ALL-DAY"));
+        }
+        if !r.all_day_on(d) && !in_timed {
+            lines.push(ListLine::Section("TIMED"));
+            in_timed = true;
+        }
+        let phase = r.phase(app.now);
+        if is_today && !r.all_day_on(d) && !now_shown && phase == Phase::Upcoming {
+            lines.push(now_line());
+            now_shown = true;
+        }
+        if i == app.cursor {
+            cursor_line = Some(lines.len());
+        }
+        lines.push(list_row(app, r, d, i == app.cursor));
+    }
+    if is_today && in_timed && !now_shown {
+        lines.push(now_line()); // every timed event today has started
+    }
+    (lines, cursor_line)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeekCell {
+    pub day: NaiveDate,
+    pub today: bool,
+    pub has_event: bool,
+    pub selected: bool,
+}
+
+pub fn week_cells(app: &App) -> Vec<WeekCell> {
+    let start = model::week_start(app.selected_day);
+    let events = app.event_days();
+    (0..7)
+        .map(|i| {
+            let d = start + Duration::days(i);
+            WeekCell {
+                day: d,
+                today: d == app.today,
+                has_event: events.contains(&d),
+                selected: d == app.selected_day,
+            }
+        })
+        .collect()
+}
+
+pub fn google_status_text(state: AuthState) -> &'static str {
+    match state {
+        AuthState::Connected => "  Google: Connected",
+        AuthState::Disconnected => {
+            "  Google: not connected — put credentials.json in the app folder, then press r to sign in."
+        }
+    }
+}
+
+/// (key, description) pairs for the bottom line, by context.
+pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
+    match (&app.modal, app.focus) {
+        (Some(Modal::QuickAdd(_)), _) => vec![("Enter", "add"), ("Esc", "cancel")],
+        (Some(Modal::Search(_)), _) => vec![
+            ("Enter", "search / open"),
+            ("↑/↓", "choose"),
+            ("Ctrl-U", "clear"),
+            ("Esc", "close"),
+        ],
+        (Some(Modal::Free(st)), _) if st.typing => vec![
+            ("Enter", "check their calendars"),
+            ("Tab", "back to the list"),
+            (",", "between emails"),
+        ],
+        (Some(Modal::Free(_)), _) => vec![
+            ("j/k", "choose"),
+            ("←/→", "length"),
+            ("Enter", "book it"),
+            ("Tab", "with people"),
+            ("Esc", "close"),
+        ],
+        (Some(Modal::Scope(_)), _) => {
+            vec![("j/k", "choose"), ("Enter", "go"), ("Esc", "cancel")]
+        }
+        (Some(Modal::Calendars(_)), _) => {
+            vec![("j/k", "move"), ("Space", "show / hide"), ("Esc", "close")]
+        }
+        (Some(Modal::Form(f)), _) => {
+            let mut v = vec![("Tab", "next field")];
+            if matches!(f.focus, FormField::Start | FormField::End) {
+                v.push(if f.all_day {
+                    ("[ ]", "∓1 day")
+                } else {
+                    ("[ ]", "∓15 min")
+                });
+            }
+            match f.focus {
+                FormField::Calendar => v.push(("←/→", "calendar")),
+                FormField::Repeat => v.push(("←/→", "repeat")),
+                FormField::Notify => v.push(("Space", "email guests")),
+                FormField::Guests => v.push((",", "between emails")),
+                _ => {}
+            }
+            v.extend([
+                ("a/Space", "all-day"),
+                ("m", "Meet"),
+                ("Enter/Ctrl-S", "save"),
+                ("Esc", "cancel"),
+            ]);
+            v
+        }
+        (Some(Modal::Details(d)), _)
+            if d.row.event.my_response().is_some() && !d.row.event.organized_by_me() =>
+        {
+            vec![
+                ("o", "join call"),
+                ("a", "accept"),
+                ("m", "maybe"),
+                ("x", "decline"),
+                ("y", "copy link"),
+                ("w", "open in Google Calendar"),
+                ("e", "edit"),
+                ("d", "delete"),
+                ("j/k", "scroll"),
+                ("Esc", "close"),
+            ]
+        }
+        (Some(Modal::Details(_)), _) => vec![
+            ("o", "join call"),
+            ("y", "copy link"),
+            ("w", "open in Google Calendar"),
+            ("e", "edit"),
+            ("d", "delete"),
+            ("j/k", "scroll"),
+            ("Esc", "close"),
+        ],
+        (Some(Modal::ConfirmDelete(_)), _) => {
+            vec![
+                ("y", "delete"),
+                ("n/Esc", "cancel"),
+                ("Tab", "switch button"),
+            ]
+        }
+        (None, Focus::Calendar) => vec![
+            ("h/j/k/l", "move"),
+            ("PgUp/PgDn", "month"),
+            ("Enter", "open day"),
+            ("Tab", "week strip"),
+            ("Esc", "back"),
+        ],
+        (None, Focus::Strip) => vec![
+            ("h/l", "day"),
+            ("Shift-Tab", "calendar"),
+            ("Esc/Enter", "back"),
+        ],
+        (Some(Modal::Help(_)), _) => vec![("j/k", "scroll"), ("any key", "close")],
+        // Most useful first: the footer shows as many as fit.
+        (None, Focus::Events) => vec![
+            ("n", "new"),
+            ("a", "quick add"),
+            ("/", "search"),
+            ("e", "edit"),
+            ("d", "delete"),
+            ("Enter", "details"),
+            ("o", "join"),
+            ("J", "join next"),
+            ("[ ]", "day"),
+            ("h/l", "week"),
+            ("t", "today"),
+            ("A", if app.agenda { "day view" } else { "agenda" }),
+            ("f", "free time"),
+            ("c", "calendars"),
+            ("Tab", "calendar"),
+            ("r", "refresh"),
+            ("q", "quit"),
+        ],
+    }
+}
+
+// -- drawing -------------------------------------------------------------------
+
+pub fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    frame.render_widget(Block::new().style(Style::new().bg(BG).fg(FG)), area);
+    let [header, google, body, strip, status, footer] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(3),
+        Constraint::Length(3),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+
+    draw_header(frame, app, header);
+    draw_google_status(frame, app, google);
+    let [cal, list] =
+        Layout::horizontal([Constraint::Length(CAL_WIDTH), Constraint::Min(10)]).areas(body);
+    draw_mini_cal(frame, app, cal);
+    draw_event_list(frame, app, list);
+    draw_week_strip(frame, app, strip);
+    draw_status(frame, app, status);
+    draw_footer(frame, app, footer);
+
+    match &app.modal {
+        Some(Modal::Form(f)) => draw_form(frame, f, app, area),
+        Some(Modal::ConfirmDelete(c)) => draw_confirm(frame, c, area),
+        Some(Modal::Details(d)) => draw_details(frame, d, app, area),
+        Some(Modal::Calendars(i)) => draw_calendars(frame, app, *i, area),
+        Some(Modal::Help(scroll)) => draw_help(frame, *scroll, area),
+        Some(Modal::QuickAdd(input)) => draw_quick_add(frame, input, area),
+        Some(Modal::Scope(sc)) => draw_scope(frame, sc, area),
+        Some(Modal::Search(se)) => draw_search(frame, se, app, area),
+        Some(Modal::Free(st)) => draw_free(frame, st, app, area),
+        None => {}
+    }
+}
+
+fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
+    let style = Style::new().bg(PRIMARY).fg(FG).add_modifier(Modifier::BOLD);
+    frame.render_widget(
+        Paragraph::new("TCALI")
+            .alignment(Alignment::Center)
+            .style(style),
+        area,
+    );
+    if app.busy() {
+        frame.render_widget(
+            Paragraph::new("working… ")
+                .alignment(Alignment::Right)
+                .style(style),
+            area,
+        );
+    }
+}
+
+fn draw_google_status(frame: &mut Frame, app: &App, area: Rect) {
+    let color = match app.google {
+        AuthState::Connected => SUCCESS,
+        AuthState::Disconnected => WARNING,
+    };
+    frame.render_widget(
+        Paragraph::new(google_status_text(app.google)).style(bold().bg(SURFACE).fg(color)),
+        area,
+    );
+    let note = match (&app.notice, offline_note(app)) {
+        (Some(n), _) => Some((n.clone(), bold().fg(ERROR))),
+        (None, Some(n)) => Some((n, Style::new().fg(WARNING))),
+        _ => None,
+    };
+    if let Some((note, style)) = note {
+        frame.render_widget(
+            Paragraph::new(format!("{note} "))
+                .alignment(Alignment::Right)
+                .style(style.bg(SURFACE)),
+            area,
+        );
+    }
+}
+
+/// While the saved copy is on screen: say from when.
+pub fn offline_note(app: &App) -> Option<String> {
+    let at = app.cached_at?;
+    let when = if at.date() == app.today {
+        at.format("%H:%M").to_string()
+    } else {
+        at.format("%a %d %b %H:%M").to_string()
+    };
+    Some(if app.busy() {
+        format!("saved copy from {when} · refreshing…")
+    } else {
+        format!("saved copy from {when} · r refreshes")
+    })
+}
+
+fn draw_mini_cal(frame: &mut Frame, app: &App, area: Rect) {
+    let border = if app.focus == Focus::Calendar {
+        ACCENT
+    } else {
+        PANEL
+    };
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(border))
+        .style(Style::new().bg(SURFACE));
+    // Title, blank, weekday row, blank, 6 weeks, plus the border.
+    let [area, _] = Layout::vertical([Constraint::Length(12), Constraint::Min(0)]).areas(area);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let mut lines = vec![
+        Line::styled(
+            format!("{} {}", month_name(app.cal_month), app.cal_year),
+            bold(),
+        )
+        .alignment(Alignment::Center),
+        Line::raw(""),
+        Line::styled(" Mo Tu We Th Fr Sa Su", Style::new().fg(DIM)),
+        Line::raw(""),
+    ];
+    for week in mini_cal_cells(app).chunks(7) {
+        let mut spans = vec![Span::raw(" ")];
+        for c in week {
+            let mut style = Style::new().fg(if c.day.is_some() { FG } else { FAINT });
+            if c.has_event {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            if c.today {
+                style = style.bg(TODAY_BG).add_modifier(Modifier::BOLD);
+            }
+            if c.selected {
+                style = style.bg(PRIMARY).fg(FG).add_modifier(Modifier::BOLD);
+            }
+            if c.focused {
+                style = style.bg(ACCENT).fg(BG).add_modifier(Modifier::BOLD);
+            }
+            spans.push(Span::styled(cal_cell_text(c), style));
+        }
+        lines.push(Line::from(spans));
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// Cut `s` to `width` chars, ending in `…` if it was longer.
+fn ellipsize(s: &str, width: usize) -> String {
+    if s.chars().count() <= width {
+        return s.to_string();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    let mut out: String = s.chars().take(width - 1).collect();
+    out.push('…');
+    out
+}
+
+fn pad(s: String, width: usize) -> String {
+    let n = s.chars().count();
+    if n >= width {
+        s
+    } else {
+        s + &" ".repeat(width - n)
+    }
+}
+
+fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
+    let width = area.width as usize;
+    let (items, cursor_line) = event_list_lines(app);
+    let header_style = bold().bg(PANEL).fg(ACCENT);
+    let lines: Vec<Line> = items
+        .into_iter()
+        .flat_map(|item| match item {
+            ListLine::DayTitle(t) => vec![Line::styled(pad(format!(" {t}"), width), header_style)],
+            ListLine::Section(t) => vec![Line::styled(pad(format!(" {t}"), width), header_style)],
+            ListLine::DayHeader(t) => vec![Line::styled(format!(" {t}"), bold().fg(ACCENT))],
+            ListLine::Now(t) => {
+                let label = format!(" {t} ");
+                let rule = "─".repeat(width.saturating_sub(label.chars().count() + 2));
+                vec![Line::from(vec![
+                    Span::styled("──", Style::new().fg(ERROR)),
+                    Span::styled(label, bold().fg(ERROR)),
+                    Span::styled(rule, Style::new().fg(ERROR)),
+                ])]
+            }
+            ListLine::Empty(t) => vec![
+                Line::raw(""),
+                Line::styled(
+                    format!("    {t}"),
+                    Style::new().fg(DIM).add_modifier(Modifier::ITALIC),
+                ),
+            ],
+            ListLine::Row {
+                time,
+                summary,
+                selected,
+                call,
+                phase,
+                declined,
+                color,
+                recurring,
+            } => {
+                let marker = if phase == Phase::Ongoing && !declined {
+                    "● "
+                } else {
+                    "  "
+                };
+                let bar = Span::styled(
+                    if color.is_some() { "▌" } else { " " },
+                    Style::new().fg(color.map_or(DIM, |(r, g, b)| Color::Rgb(r, g, b))),
+                );
+                let lead = format!("{marker}{time}  ");
+                let mut tag = match call {
+                    _ if declined => "declined".to_string(),
+                    Some(c) => format!("▶ {c}"),
+                    None => String::new(),
+                };
+                if recurring {
+                    tag = if tag.is_empty() {
+                        "↻".into()
+                    } else {
+                        format!("↻ {tag}")
+                    };
+                }
+                let tag_w = tag.chars().count();
+                // One column goes to the colour bar.
+                let width = width.saturating_sub(1);
+                let room = width.saturating_sub(lead.chars().count() + tag_w + 1);
+                let title = ellipsize(&summary, room);
+                let fill = " ".repeat(
+                    width.saturating_sub(lead.chars().count() + title.chars().count() + 1 + tag_w),
+                );
+                let (time_style, text_style, tag_style) = if declined {
+                    let base = if selected {
+                        Style::new().bg(PRIMARY)
+                    } else {
+                        Style::new()
+                    };
+                    (
+                        base.fg(DIM),
+                        base.fg(DIM).add_modifier(Modifier::CROSSED_OUT),
+                        base.fg(DIM).add_modifier(Modifier::ITALIC),
+                    )
+                } else if selected {
+                    let s = bold().bg(PRIMARY).fg(FG);
+                    (s, s, bold().bg(PRIMARY).fg(BG_ON_PRIMARY))
+                } else {
+                    match phase {
+                        Phase::Past => (
+                            Style::new().fg(FAINT),
+                            Style::new().fg(DIM),
+                            Style::new().fg(DIM),
+                        ),
+                        Phase::Ongoing => (bold().fg(SUCCESS), bold().fg(FG), bold().fg(SUCCESS)),
+                        Phase::Upcoming => (
+                            bold().fg(ACCENT),
+                            Style::new().fg(FG),
+                            Style::new().fg(SUCCESS),
+                        ),
+                    }
+                };
+                vec![Line::from(vec![
+                    bar,
+                    Span::styled(lead, time_style),
+                    Span::styled(title, text_style),
+                    Span::styled(" ", text_style),
+                    Span::styled(tag, tag_style),
+                    Span::styled(fill, text_style),
+                ])]
+            }
+        })
+        .collect();
+    // Keep the cursor visible, centred when possible.
+    let height = area.height as usize;
+    let offset = match cursor_line {
+        Some(c) if lines.len() > height => c.saturating_sub(height / 2).min(lines.len() - height),
+        _ => 0,
+    };
+    frame.render_widget(Paragraph::new(lines).scroll((offset as u16, 0)), area);
+}
+
+fn draw_week_strip(frame: &mut Frame, app: &App, area: Rect) {
+    frame.render_widget(Block::new().style(Style::new().bg(SURFACE)), area);
+    let x0 = area.x + 1;
+    for (i, c) in week_cells(app).iter().enumerate() {
+        let x = x0 + i as u16 * WEEK_CELL_WIDTH;
+        if x + WEEK_CELL_WIDTH > area.right() {
+            break;
+        }
+        let mut style = Style::new().fg(if c.today { ACCENT } else { FG });
+        if c.has_event {
+            style = style.add_modifier(Modifier::BOLD);
+        }
+        if c.selected {
+            style = if app.focus == Focus::Strip {
+                bold().bg(ACCENT).fg(BG)
+            } else {
+                bold().bg(PRIMARY).fg(FG)
+            };
+        }
+        let text = format!(
+            "{} {}{}",
+            c.day.format("%a").to_string().to_uppercase(),
+            c.day.day(),
+            if c.has_event { "·" } else { "" }
+        );
+        let rect = Rect {
+            x,
+            y: area.y,
+            width: WEEK_CELL_WIDTH,
+            height: area.height.min(3),
+        };
+        frame.render_widget(
+            Paragraph::new(vec![Line::raw(""), Line::raw(text)])
+                .alignment(Alignment::Center)
+                .style(style),
+            rect,
+        );
+    }
+}
+
+fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+    // A message if there is one, else the "now / next" line (dimmed).
+    let (text, style) = if !app.status.is_empty() {
+        let style = if app.status_error {
+            bold().fg(ERROR)
+        } else {
+            Style::new().fg(FG)
+        };
+        (app.status.clone(), style)
+    } else {
+        (app.ambient(), Style::new().fg(DIM))
+    };
+    let width = area.width.saturating_sub(1) as usize;
+    frame.render_widget(
+        Paragraph::new(format!(" {}", ellipsize(&text, width))).style(style.bg(SURFACE)),
+        area,
+    );
+}
+
+fn hint_width(key: &str, desc: &str) -> usize {
+    key.chars().count() + 2 + desc.chars().count() + 3
+}
+
+/// The hints that fit in `width`, in priority order. Outside forms and
+/// dialogs, room is always kept for `? all keys` at the end.
+pub fn fit_hints(app: &App, width: usize) -> Vec<(&'static str, &'static str)> {
+    let with_help = matches!(app.modal, None | Some(Modal::Details(_)));
+    let help = ("?", "all keys");
+    let mut budget = width.saturating_sub(if with_help {
+        hint_width(help.0, help.1)
+    } else {
+        0
+    });
+    let mut out = Vec::new();
+    for (k, d) in key_hints(app) {
+        let w = hint_width(k, d);
+        if w > budget {
+            break;
+        }
+        budget -= w;
+        out.push((k, d));
+    }
+    if with_help {
+        out.push(help);
+    }
+    out
+}
+
+fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
+    let mut spans = Vec::new();
+    for (key, desc) in fit_hints(app, area.width as usize) {
+        spans.push(Span::styled(format!(" {key} "), bold().fg(BG).bg(ACCENT)));
+        spans.push(Span::styled(format!(" {desc}  "), Style::new().fg(DIM)));
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::new().bg(PANEL)),
+        area,
+    );
+}
+
+// -- modals ------------------------------------------------------------------
+
+fn centered(area: Rect, width: u16, height: u16) -> Rect {
+    let w = width.min(area.width);
+    let h = height.min(area.height);
+    Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    }
+}
+
+fn modal_block(border: Color) -> Block<'static> {
+    Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(border))
+        .style(Style::new().bg(SURFACE).fg(FG))
+        .padding(Padding::new(2, 2, 1, 1))
+}
+
+fn button(label: &str, focused: bool, base: Color) -> Span<'static> {
+    let style = if focused {
+        bold().bg(ACCENT).fg(BG)
+    } else {
+        bold().bg(base).fg(FG)
+    };
+    Span::styled(format!(" {label} "), style)
+}
+
+/// Draw a one-line text input; returns the cursor cell if focused.
+fn draw_input(
+    frame: &mut Frame,
+    input: &TextInput,
+    placeholder: &str,
+    focused: bool,
+    area: Rect,
+) -> Option<(u16, u16)> {
+    let width = area.width.saturating_sub(2) as usize; // 1 col padding each side
+    let start = input.cursor.saturating_sub(width.saturating_sub(1));
+    let visible: String = input.value.chars().skip(start).take(width).collect();
+    let bg = if focused { INPUT_FOCUS_BG } else { INPUT_BG };
+    let line = if input.value.is_empty() {
+        Line::styled(format!(" {placeholder}"), Style::new().fg(FAINT).bg(bg))
+    } else if input.selected && focused {
+        Line::from(vec![
+            Span::raw(" "),
+            Span::styled(visible, Style::new().fg(BG).bg(ACCENT)),
+        ])
+    } else {
+        Line::styled(format!(" {visible}"), Style::new().fg(FG).bg(bg))
+    };
+    frame.render_widget(Paragraph::new(line).style(Style::new().bg(bg)), area);
+    focused.then(|| (area.x + 1 + (input.cursor - start) as u16, area.y))
+}
+
+fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
+    let rect = centered(area, 64, FORM_ROWS + 4);
+    frame.render_widget(Clear, rect);
+    let title = match (&f.editing, &f.series) {
+        (_, Some(_)) => " Edit all events ",
+        (Some(_), None) => " Edit event ",
+        (None, None) => " New event ",
+    };
+    let mut block = modal_block(PRIMARY).title(Line::styled(title, bold().fg(ACCENT)));
+    let layout = form_layout(block.inner(rect), f.focus);
+    if layout.above {
+        block = block.title(Line::styled(" ▲ more ", Style::new().fg(DIM)).right_aligned());
+    }
+    if layout.below {
+        block = block.title_bottom(Line::styled(" ▼ more ", Style::new().fg(DIM)).right_aligned());
+    }
+    frame.render_widget(block, rect);
+    let rows = layout.rows;
+    let label = |frame: &mut Frame, text: &str, r: Rect| {
+        frame.render_widget(
+            Paragraph::new(text.to_string()).style(Style::new().fg(DIM)),
+            r,
+        );
+    };
+    // Right-aligned on the label line: what the field means, or "?".
+    let preview = |frame: &mut Frame, p: Option<String>, empty: bool, r: Rect| {
+        let line = match p {
+            Some(p) => Line::styled(format!("→ {p}"), Style::new().fg(SUCCESS)),
+            None if empty => Line::raw(""),
+            None => Line::styled("? not understood", Style::new().fg(WARNING)),
+        };
+        frame.render_widget(Paragraph::new(line).alignment(Alignment::Right), r);
+    };
+    let mut cursor = None;
+
+    label(frame, "Event title:", rows[0]);
+    cursor = cursor.or(draw_input(
+        frame,
+        &f.title,
+        "e.g. Team sync",
+        f.focus == FormField::Title,
+        rows[1],
+    ));
+
+    let switch = |on: bool| {
+        if on {
+            bold().bg(ACCENT).fg(BG)
+        } else {
+            bold().fg(ACCENT)
+        }
+    };
+    let meet = match &f.has_call {
+        Some(label) => Span::styled(format!(" ▶ {label} (kept) "), Style::new().fg(SUCCESS)),
+        None => Span::styled(
+            format!(" [{}] Google Meet ", if f.meet { "x" } else { " " }),
+            switch(f.focus == FormField::Meet),
+        ),
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(
+                format!(" [{}] All-day ", if f.all_day { "x" } else { " " }),
+                switch(f.focus == FormField::AllDay),
+            ),
+            Span::raw("   "),
+            meet,
+        ])),
+        rows[8],
+    );
+    let swatch = app
+        .calendar(&f.calendar_id())
+        .and_then(|c| c.color())
+        .map_or(DIM, |(r, g, b)| Color::Rgb(r, g, b));
+    let cal_line = if f.calendar_choosable() {
+        vec![
+            Span::styled(" Calendar  ", Style::new().fg(DIM)),
+            Span::styled("● ", Style::new().fg(swatch)),
+            Span::styled(
+                format!("‹ {} ›", f.calendar_name()),
+                switch(f.focus == FormField::Calendar),
+            ),
+        ]
+    } else {
+        vec![
+            Span::styled(" Calendar  ", Style::new().fg(DIM)),
+            Span::styled("● ", Style::new().fg(swatch)),
+            Span::raw(f.calendar_name().to_string()),
+        ]
+    };
+    frame.render_widget(Paragraph::new(Line::from(cal_line)), rows[9]);
+    let repeat_line = if f.repeat_choosable() {
+        vec![
+            Span::styled(" Repeat    ", Style::new().fg(DIM)),
+            Span::styled(
+                format!("‹ {} ›", f.repeat_label()),
+                switch(f.focus == FormField::Repeat),
+            ),
+        ]
+    } else {
+        vec![
+            Span::styled(" Repeat    ", Style::new().fg(DIM)),
+            Span::raw(format!("↻ {}", f.repeat_label())),
+        ]
+    };
+    frame.render_widget(Paragraph::new(Line::from(repeat_line)), rows[10]);
+
+    let (start_hint, end_hint) = time_hints(f.all_day);
+    // On the focused time field, to the right of its value: what to type.
+    // (Styled as a span: a style on the whole paragraph would recolour the
+    // selected value on the same row.)
+    let typing_hint = |frame: &mut Frame, hint: &str, r: Rect| {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!("type {hint} "),
+                Style::new().fg(DIM),
+            )))
+            .alignment(Alignment::Right),
+            r,
+        );
+    };
+    label(frame, "Start:", rows[3]);
+    preview(
+        frame,
+        f.start_preview(),
+        f.start.value.trim().is_empty(),
+        rows[3],
+    );
+    cursor = cursor.or(draw_input(
+        frame,
+        &f.start,
+        start_hint,
+        f.focus == FormField::Start,
+        rows[4],
+    ));
+    if f.focus == FormField::Start && !f.start.value.is_empty() {
+        typing_hint(frame, start_hint, rows[4]);
+    }
+    label(frame, "End:", rows[5]);
+    preview(
+        frame,
+        f.end_preview(),
+        f.end.value.trim().is_empty(),
+        rows[5],
+    );
+    cursor = cursor.or(draw_input(
+        frame,
+        &f.end,
+        end_hint,
+        f.focus == FormField::End,
+        rows[6],
+    ));
+    if f.focus == FormField::End && !f.end.value.is_empty() {
+        typing_hint(frame, end_hint, rows[6]);
+    }
+    label(frame, "Guests (optional):", rows[12]);
+    if f.notify_shown() {
+        frame.render_widget(
+            Paragraph::new(Line::styled(
+                format!(" [{}] Email guests ", if f.notify { "x" } else { " " }),
+                switch(f.focus == FormField::Notify),
+            ))
+            .alignment(Alignment::Right),
+            rows[12],
+        );
+    }
+    cursor = cursor.or(draw_input(
+        frame,
+        &f.guests,
+        "sam@example.com, ana@example.com",
+        f.focus == FormField::Guests,
+        rows[13],
+    ));
+    label(frame, "Description (optional):", rows[14]);
+    cursor = cursor.or(draw_input(
+        frame,
+        &f.description,
+        "notes…",
+        f.focus == FormField::Description,
+        rows[15],
+    ));
+
+    frame.render_widget(
+        Paragraph::new(f.error.clone()).style(bold().fg(ERROR)),
+        rows[16],
+    );
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            button("Cancel", f.focus == FormField::Cancel, PANEL),
+            Span::raw("  "),
+            button("Save", f.focus == FormField::Save, PRIMARY),
+        ]))
+        .alignment(Alignment::Right),
+        rows[18],
+    );
+    if let Some(pos) = cursor {
+        frame.set_cursor_position(pos);
+    }
+}
+
+/// Examples of what the start and end fields accept.
+pub fn time_hints(all_day: bool) -> (&'static str, &'static str) {
+    if all_day {
+        ("2026-02-05, fri, tomorrow", "a date, or +3d")
+    } else {
+        ("3pm, 14:30, tomorrow 10am", "16:00, +30m, +1h")
+    }
+}
+
+/// The form's lines: 16 field rows, then the error line, a gap, buttons.
+const FORM_ROWS: u16 = 19;
+const FORM_FIELD_ROWS: u16 = 16;
+
+struct FormLayout {
+    /// One rect per form row; rows scrolled out of view have no height.
+    rows: Vec<Rect>,
+    above: bool,
+    below: bool,
+}
+
+/// First and last row of each field (label and input).
+fn focus_rows(focus: FormField) -> (u16, u16) {
+    match focus {
+        FormField::Title => (0, 1),
+        FormField::Start => (3, 4),
+        FormField::End => (5, 6),
+        FormField::AllDay | FormField::Meet => (8, 8),
+        FormField::Calendar => (9, 9),
+        FormField::Repeat => (10, 10),
+        FormField::Guests | FormField::Notify => (12, 13),
+        FormField::Description | FormField::Cancel | FormField::Save => (14, 15),
+    }
+}
+
+/// Lay the form out in `inner`. When it is too short, the error line and
+/// the buttons stay at the bottom and the fields scroll to keep the focused
+/// one in view.
+fn form_layout(inner: Rect, focus: FormField) -> FormLayout {
+    let line = |y: u16, height: u16| Rect {
+        x: inner.x,
+        y,
+        width: inner.width,
+        height,
+    };
+    if inner.height >= FORM_ROWS {
+        return FormLayout {
+            rows: (0..FORM_ROWS).map(|i| line(inner.y + i, 1)).collect(),
+            above: false,
+            below: false,
+        };
+    }
+    let field_h = inner.height.saturating_sub(2);
+    let (top, bottom) = focus_rows(focus);
+    let offset = (bottom + 1).saturating_sub(field_h).min(top);
+    let mut rows: Vec<Rect> = (0..FORM_FIELD_ROWS)
+        .map(|i| {
+            if i >= offset && i - offset < field_h {
+                line(inner.y + i - offset, 1)
+            } else {
+                line(inner.y, 0)
+            }
+        })
+        .collect();
+    let bottom_y = inner.y + inner.height;
+    rows.push(line(bottom_y.saturating_sub(2), 1)); // error
+    rows.push(line(inner.y, 0)); // gap
+    rows.push(line(bottom_y.saturating_sub(1), 1)); // buttons
+    FormLayout {
+        rows,
+        above: offset > 0,
+        below: offset + field_h < FORM_FIELD_ROWS,
+    }
+}
+
+/// The free-time finder: a length, then the open gaps.
+fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
+    let rect = centered(
+        area,
+        area.width.saturating_sub(4).min(64),
+        area.height.saturating_sub(2),
+    );
+    frame.render_widget(Clear, rect);
+    let block = modal_block(PRIMARY).title(Line::styled(" Free time ", bold().fg(ACCENT)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let [length, with, about, note, _, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    let [with_label, with_input] =
+        Layout::horizontal([Constraint::Length(8), Constraint::Min(1)]).areas(with);
+    frame.render_widget(
+        Paragraph::new("With").style(Style::new().fg(DIM)),
+        with_label,
+    );
+    let hint = if st.typing {
+        "emails, then Enter"
+    } else {
+        "Tab: add people to find a time with"
+    };
+    if let Some(pos) = draw_input(frame, &st.with, hint, st.typing, with_input) {
+        frame.set_cursor_position(pos);
+    }
+    let mins = st.minutes();
+    let len_text = |m: i64| {
+        let t = chrono::NaiveDateTime::default();
+        crate::when::length_text(t, t + Duration::minutes(m), false)
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled("Length  ", Style::new().fg(DIM)),
+            Span::styled(format!("‹ {} ›", len_text(mins)), bold().bg(ACCENT).fg(BG)),
+        ])),
+        length,
+    );
+    let (ws, we) = app.work_hours;
+    let from = app.free_from();
+    frame.render_widget(
+        Paragraph::new(ellipsize(
+            &format!(
+                "Mon–Fri {ws:02}:00–{we:02}:00 · {} · {}",
+                match st.looked_up.len() - st.unknown.len().min(st.looked_up.len()) {
+                    0 => "your own calendars".to_string(),
+                    1 => "you + 1 person".to_string(),
+                    n => format!("you + {n} people"),
+                },
+                if from.date() == app.today {
+                    format!("next {} days", FREE_DAYS)
+                } else {
+                    format!("{} days from {}", FREE_DAYS, from.format("%a %d %b"))
+                }
+            ),
+            inner.width as usize,
+        ))
+        .style(Style::new().fg(DIM)),
+        about,
+    );
+    let slots = app.free_slots_with(mins, &st.others_busy);
+    let loading = app.range_loading(from.date(), FREE_DAYS);
+    let mut msg = match (slots.is_empty(), loading) {
+        _ if st.error.is_some() => st.error.clone().unwrap_or_default(),
+        _ if st.pending => "Checking their calendars…".to_string(),
+        (_, true) => "Still loading some days — the list may change.".to_string(),
+        _ if !app.range_loaded(from.date(), FREE_DAYS) => {
+            "Your events for these days aren't loaded — press r, then try again.".to_string()
+        }
+        (true, false) => format!(
+            "No {} gap in your working hours in these two weeks.",
+            len_text(mins)
+        ),
+        (false, false) => format!("{} gaps — Enter books the start of one.", slots.len()),
+    };
+    if !st.unknown.is_empty() && st.error.is_none() && !st.pending {
+        let who: Vec<String> = st
+            .unknown
+            .iter()
+            .map(|(id, why)| format!("{id} ({why})"))
+            .collect();
+        msg = format!("Can't see: {}. {msg}", who.join(", "));
+    }
+    frame.render_widget(
+        Paragraph::new(ellipsize(&msg, inner.width as usize)).style(Style::new().fg(DIM)),
+        note,
+    );
+    let width = list.width as usize;
+    let cursor = st.cursor.min(slots.len().saturating_sub(1));
+    let mut lines: Vec<Line> = Vec::new();
+    let mut last_day = None;
+    for (i, s) in slots.iter().enumerate() {
+        let day = if last_day == Some(s.start.date()) {
+            String::new()
+        } else {
+            crate::app::day_word(s.start.date(), app.today)
+        };
+        last_day = Some(s.start.date());
+        let style = if i == cursor {
+            bold().bg(PRIMARY).fg(FG)
+        } else {
+            Style::new().fg(FG)
+        };
+        let text = format!(
+            " {day:<11} {} – {}   {}",
+            s.start.format("%H:%M"),
+            s.end.format("%H:%M"),
+            crate::when::length_text(s.start, s.end, false)
+        );
+        lines.push(Line::styled(pad(ellipsize(&text, width), width), style));
+    }
+    let height = list.height as usize;
+    let offset = if lines.len() > height {
+        cursor.saturating_sub(height / 2).min(lines.len() - height)
+    } else {
+        0
+    };
+    frame.render_widget(Paragraph::new(lines).scroll((offset as u16, 0)), list);
+}
+
+/// "Which occurrences?" for a repeating event.
+fn draw_scope(frame: &mut Frame, sc: &ScopeState, area: Rect) {
+    let deleting = sc.action == ScopeAction::Delete;
+    let (title, border) = match &sc.action {
+        ScopeAction::Edit => (" Edit repeating event ", PRIMARY),
+        ScopeAction::Delete => (" Delete repeating event ", ERROR),
+        ScopeAction::Respond(_) => (" Answer repeating event ", ACCENT),
+    };
+    let height = sc.choices.len() as u16 + if deleting { 9 } else { 7 };
+    let rect = centered(area, 54, height);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(border).title(Line::styled(title, bold().fg(border)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let width = inner.width as usize;
+    let mut lines = vec![
+        Line::styled(ellipsize(&sc.row.summary, width), bold()),
+        Line::raw(""),
+    ];
+    for (i, c) in sc.choices.iter().enumerate() {
+        let on = i == sc.cursor;
+        let style = if on {
+            bold().bg(ACCENT).fg(BG)
+        } else {
+            Style::new().fg(FG)
+        };
+        let text = format!(" ({}) {} ", if on { "•" } else { " " }, c.label());
+        lines.push(Line::styled(text, style));
+    }
+    if deleting {
+        lines.push(Line::raw(""));
+        let what = match sc.choices.get(sc.cursor) {
+            Some(Scope::All) => "Every occurrence goes. This cannot be undone.",
+            Some(Scope::Following) => "Earlier ones stay. This cannot be undone.",
+            _ => "Only this one goes. This cannot be undone.",
+        };
+        lines.push(Line::styled(what, Style::new().fg(DIM)));
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// The search panel: the query, a note, then one line per result.
+fn draw_search(frame: &mut Frame, se: &SearchState, app: &App, area: Rect) {
+    let rect = centered(
+        area,
+        area.width.saturating_sub(4).min(90),
+        area.height.saturating_sub(2),
+    );
+    frame.render_widget(Clear, rect);
+    let block = modal_block(PRIMARY).title(Line::styled(" Search ", bold().fg(ACCENT)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let [input, note_area, _, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    if let Some(pos) = draw_input(
+        frame,
+        &se.input,
+        "title, place, notes or a guest",
+        true,
+        input,
+    ) {
+        frame.set_cursor_position(pos);
+    }
+    let note = if se.note.is_empty() {
+        "Searches your shown calendars, a year back and a year ahead."
+    } else {
+        se.note.as_str()
+    };
+    frame.render_widget(
+        Paragraph::new(ellipsize(note, inner.width as usize)).style(Style::new().fg(DIM)),
+        note_area,
+    );
+    let width = list.width as usize;
+    let mut lines: Vec<Line> = Vec::new();
+    let mut cursor_line = 0;
+    let mut marked_today = false;
+    for (i, r) in se.results.iter().enumerate() {
+        let past = r.last_day < app.today;
+        if !past && !marked_today && i > 0 {
+            let label = " today ";
+            lines.push(Line::from(vec![
+                Span::styled("──", Style::new().fg(ERROR)),
+                Span::styled(label, bold().fg(ERROR)),
+                Span::styled(
+                    "─".repeat(width.saturating_sub(label.len() + 2)),
+                    Style::new().fg(ERROR),
+                ),
+            ]));
+        }
+        marked_today |= !past;
+        let selected = i == se.cursor;
+        if selected {
+            cursor_line = lines.len();
+        }
+        let base = if selected {
+            bold().bg(PRIMARY).fg(FG)
+        } else if past {
+            Style::new().fg(DIM)
+        } else {
+            Style::new().fg(FG)
+        };
+        let color = app
+            .row_color(r)
+            .map_or(DIM, |(cr, cg, cb)| Color::Rgb(cr, cg, cb));
+        let lead = format!("{}  {:<13}  ", r.day.format("%a %d %b %Y"), r.time_display);
+        let tag = if r.event.is_recurring() { " ↻" } else { "" };
+        let room = width.saturating_sub(1 + lead.chars().count() + tag.chars().count());
+        let title = ellipsize(&r.summary, room);
+        let fill = room.saturating_sub(title.chars().count());
+        lines.push(Line::from(vec![
+            Span::styled("▌", Style::new().fg(color)),
+            Span::styled(lead, base),
+            Span::styled(title, base),
+            Span::styled(tag, base),
+            Span::styled(" ".repeat(fill), base),
+        ]));
+    }
+    let height = list.height as usize;
+    let offset = if lines.len() > height {
+        cursor_line
+            .saturating_sub(height / 2)
+            .min(lines.len() - height)
+    } else {
+        0
+    };
+    frame.render_widget(Paragraph::new(lines).scroll((offset as u16, 0)), list);
+}
+
+/// The calendar picker: every calendar with its colour and whether it is shown.
+fn draw_calendars(frame: &mut Frame, app: &App, highlight: usize, area: Rect) {
+    let cals = app.calendars();
+    let height = (cals.len() as u16 + 6).min(area.height.saturating_sub(2));
+    let rect = centered(area, area.width.saturating_sub(4).min(64), height);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(ACCENT).title(Line::styled(" Calendars ", bold().fg(ACCENT)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let width = inner.width as usize;
+    let mut lines = vec![
+        Line::styled("Space shows or hides a calendar.", Style::new().fg(DIM)),
+        Line::raw(""),
+    ];
+    for (i, c) in cals.iter().enumerate() {
+        let shown = app.is_shown(c);
+        let note = if c.primary {
+            "  main"
+        } else if !c.writable() {
+            "  read-only"
+        } else {
+            ""
+        };
+        let swatch = c.color().map_or(DIM, |(r, g, b)| Color::Rgb(r, g, b));
+        let selected = i == highlight;
+        let base = if selected {
+            Style::new().bg(PRIMARY).fg(FG)
+        } else {
+            Style::new().fg(if shown { FG } else { DIM })
+        };
+        let name = ellipsize(c.name(), width.saturating_sub(8 + note.chars().count()));
+        let used = 6 + name.chars().count() + note.chars().count();
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!(" [{}] ", if shown { "x" } else { " " }),
+                base.add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("●", base.fg(swatch)),
+            Span::styled(format!(" {name}"), base),
+            Span::styled(note.to_string(), base.fg(if selected { FG } else { DIM })),
+            Span::styled(" ".repeat(width.saturating_sub(used)), base),
+        ]));
+    }
+    let offset = (highlight as u16 + 3).saturating_sub(inner.height);
+    frame.render_widget(Paragraph::new(lines).scroll((offset, 0)), inner);
+}
+
+fn draw_confirm(frame: &mut Frame, c: &ConfirmState, area: Rect) {
+    let rect = centered(area, 54, 9);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(ERROR).title(Line::styled(" Delete event ", bold().fg(ERROR)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let width = inner.width as usize;
+    let lines = vec![
+        Line::raw(ellipsize(&format!("Delete event: {}", c.summary), width)),
+        Line::styled(c.when.clone(), Style::new().fg(DIM)),
+        Line::raw("This cannot be undone."),
+        Line::raw(""),
+        Line::from(vec![
+            button("Cancel", !c.delete_focused, PANEL),
+            Span::raw("  "),
+            button("Delete", c.delete_focused, ERROR),
+        ])
+        .alignment(Alignment::Right),
+    ];
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// The details panel's lines (pure; also used by the tests).
+pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
+    let today = app.today;
+    let ev = &d.row.event;
+    let label = |name: &str| Span::styled(format!("{name:<10}"), Style::new().fg(DIM));
+    let mut lines = vec![
+        Line::styled(d.row.summary.clone(), bold().fg(ACCENT)),
+        Line::styled(
+            format!(
+                "{}   {}",
+                day_header_text(d.row.day, today),
+                d.row.time_display
+            ),
+            Style::new().fg(FG),
+        ),
+        Line::raw(""),
+    ];
+    if let Some(c) = app
+        .calendar(&d.row.calendar)
+        .filter(|_| app.calendars().len() > 1)
+    {
+        let swatch = app
+            .row_color(&d.row)
+            .map_or(DIM, |(r, g, b)| Color::Rgb(r, g, b));
+        let mut spans = vec![
+            label("Calendar"),
+            Span::styled("● ", Style::new().fg(swatch)),
+            Span::raw(c.name().to_string()),
+        ];
+        if !c.writable() {
+            spans.push(Span::styled("  read-only", Style::new().fg(DIM)));
+        }
+        lines.push(Line::from(spans));
+    }
+    if ev.is_recurring() {
+        lines.push(Line::from(vec![
+            label("Repeats"),
+            Span::raw("↻ part of a repeating series"),
+        ]));
+    }
+    if let Some(m) = links::meeting_link(ev) {
+        lines.push(Line::from(vec![
+            label("Join"),
+            Span::styled(format!("{} ", m.label), bold().fg(SUCCESS)),
+            Span::styled(
+                m.url,
+                Style::new().fg(ACCENT).add_modifier(Modifier::UNDERLINED),
+            ),
+        ]));
+    }
+    for phone in links::phone_entries(ev) {
+        lines.push(Line::from(vec![label("Dial-in"), Span::raw(phone)]));
+    }
+    if let Some(loc) = ev.location.as_deref().filter(|l| !l.trim().is_empty()) {
+        lines.push(Line::from(vec![
+            label("Where"),
+            Span::raw(loc.trim().to_string()),
+        ]));
+    }
+    let others = links::other_links(ev);
+    for (i, url) in others.iter().enumerate() {
+        lines.push(Line::from(vec![
+            label(if i == 0 { "Links" } else { "" }),
+            Span::styled(url.clone(), Style::new().fg(ACCENT)),
+        ]));
+    }
+    if let Some(resp) = ev.my_response() {
+        let (text, color) = match resp {
+            "accepted" => ("accepted", SUCCESS),
+            "declined" => ("declined", ERROR),
+            "tentative" => ("maybe", WARNING),
+            _ => ("not answered yet", WARNING),
+        };
+        let mut spans = vec![label("You"), Span::styled(text, bold().fg(color))];
+        if !ev.organized_by_me() && d.row.calendar == app.primary_id() {
+            spans.push(Span::styled(
+                "   a accept · m maybe · x decline",
+                Style::new().fg(DIM),
+            ));
+        }
+        lines.push(Line::from(spans));
+    }
+    let guests: Vec<_> = ev.attendees.iter().filter(|a| !a.resource).collect();
+    if !guests.is_empty() {
+        let yes = guests
+            .iter()
+            .filter(|a| a.response_status == "accepted")
+            .count();
+        lines.push(Line::from(vec![
+            label("Guests"),
+            Span::raw(format!("{} · {yes} yes", guests.len())),
+        ]));
+        const SHOWN: usize = 12;
+        for a in guests.iter().take(SHOWN) {
+            let (mark, color) = match a.response_status.as_str() {
+                "accepted" => ("✓", SUCCESS),
+                "declined" => ("✗", ERROR),
+                "tentative" => ("?", WARNING),
+                _ => ("·", DIM),
+            };
+            let mut spans = vec![
+                label(""),
+                Span::styled(format!("{mark} "), bold().fg(color)),
+                Span::raw(a.name().to_string()),
+            ];
+            if a.organizer {
+                spans.push(Span::styled("  organizer", Style::new().fg(DIM)));
+            }
+            lines.push(Line::from(spans));
+        }
+        if guests.len() > SHOWN {
+            lines.push(Line::from(vec![
+                label(""),
+                Span::styled(
+                    format!("+{} more", guests.len() - SHOWN),
+                    Style::new().fg(DIM),
+                ),
+            ]));
+        }
+    }
+    if links::meeting_link(ev).is_none()
+        && others.is_empty()
+        && ev.location.is_none()
+        && guests.is_empty()
+    {
+        lines.push(Line::styled(
+            "No meeting link or location.",
+            Style::new().fg(DIM),
+        ));
+    }
+    if let Some(desc) = ev
+        .description
+        .as_deref()
+        .map(links::plain_text)
+        .filter(|t| !t.is_empty())
+    {
+        lines.push(Line::raw(""));
+        lines.push(Line::styled("Description", bold().fg(DIM)));
+        lines.extend(desc.lines().map(|l| Line::raw(l.to_string())));
+    }
+    lines
+}
+
+fn draw_details(frame: &mut Frame, d: &DetailsState, app: &App, area: Rect) {
+    let width = area.width.saturating_sub(4).min(84);
+    let lines = details_lines(d, app);
+    // Room for the content (+ wrapping slack), the padding and the border.
+    let height = (lines.len() as u16 + 6)
+        .min(area.height.saturating_sub(2))
+        .max(8);
+    let rect = centered(area, width, height);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(ACCENT).title(Line::styled(" Event details ", bold().fg(ACCENT)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let max_scroll = (lines.len() as u16).saturating_sub(1);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((d.scroll.min(max_scroll), 0)),
+        inner,
+    );
+}
+
+/// The `?` key reference: (section, [(keys, what)]).
+pub const HELP: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Days",
+        &[
+            ("j / k   ↓ / ↑", "next / previous event on the day"),
+            ("[ / ]", "previous / next day"),
+            ("h / l   ← / →", "previous / next week"),
+            ("PgUp / PgDn", "page the mini calendar by month"),
+            ("t  (g)", "today"),
+            ("A", "agenda: two weeks in one list (A again: one day)"),
+            ("Tab", "calendar grid (hjkl, Enter) → week strip → back"),
+            ("Esc / Shift-Tab", "back to the event list"),
+        ],
+    ),
+    (
+        "Events",
+        &[
+            ("Enter  (v)", "details: call link, dial-in, location, notes"),
+            ("o", "join the selected event's call"),
+            ("J", "join the call on now or starting within 10 min"),
+            ("n / e / d", "new / edit / delete"),
+            ("a", "quick add: \"Lunch with Sam tomorrow 1pm\""),
+            ("/", "search titles, places, notes and guests"),
+            ("f", "free time: gaps in your working hours to book"),
+            ("f, Tab", "…with people: their emails, Enter checks"),
+            ("c", "calendars: show / hide each one"),
+            ("r", "refresh now (also automatic every 5 minutes)"),
+            ("q  Ctrl-C", "quit"),
+        ],
+    ),
+    (
+        "Details panel",
+        &[
+            ("o / y", "join the call / copy its link"),
+            ("a / m / x", "accept / maybe / decline an invitation"),
+            ("w", "open the event in Google Calendar"),
+            ("e / d", "edit / delete"),
+            ("j / k", "scroll · Esc closes"),
+        ],
+    ),
+    (
+        "Repeating events",
+        &[
+            ("e / d", "asks: this event, (this and following,) all"),
+            ("a / m / x", "answer this occurrence or all of them"),
+        ],
+    ),
+    (
+        "Event form",
+        &[
+            ("Tab / Shift-Tab", "next / previous field"),
+            ("Space or a", "toggle all-day (on the switch)"),
+            ("m", "add a Google Meet link (on a switch)"),
+            ("← / →", "choose the calendar / how it repeats"),
+            ("[ / ]", "move the time 15 min (all-day: 1 day)"),
+            ("Start", "14:30 · 2pm · tomorrow 9am · fri · 5 feb"),
+            ("End", "15:00 · +1h · +30m (all-day: +3d)"),
+            ("Guests", "emails, separated by commas"),
+            ("Enter  Ctrl-S", "save · Esc cancels"),
+            ("Ctrl-U", "clear the field"),
+        ],
+    ),
+];
+
+fn draw_help(frame: &mut Frame, scroll: u16, area: Rect) {
+    let mut lines: Vec<Line> = Vec::new();
+    for (i, (section, keys)) in HELP.iter().enumerate() {
+        if i > 0 {
+            lines.push(Line::raw(""));
+        }
+        lines.push(Line::styled(section.to_string(), bold().fg(ACCENT)));
+        for (k, d) in keys.iter() {
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {k:<17}"), bold().fg(FG)),
+                Span::styled(d.to_string(), Style::new().fg(DIM)),
+            ]));
+        }
+    }
+    let height = (lines.len() as u16 + 4).min(area.height.saturating_sub(2));
+    let rect = centered(area, area.width.saturating_sub(4).min(80), height);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(ACCENT).title(Line::styled(" Keys ", bold().fg(ACCENT)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let max = (lines.len() as u16).saturating_sub(inner.height);
+    frame.render_widget(Paragraph::new(lines).scroll((scroll.min(max), 0)), inner);
+}
+
+fn draw_quick_add(frame: &mut Frame, input: &TextInput, area: Rect) {
+    let rect = centered(area, area.width.saturating_sub(4).min(72), 8);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(PRIMARY).title(Line::styled(" Quick add ", bold().fg(ACCENT)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let rows = Layout::vertical([Constraint::Length(1); 4]).split(inner);
+    frame.render_widget(
+        Paragraph::new("Describe it — Google works out the date and time:")
+            .style(Style::new().fg(DIM)),
+        rows[0],
+    );
+    if let Some(pos) = draw_input(frame, input, "Lunch with Sam tomorrow 1pm", true, rows[1]) {
+        frame.set_cursor_position(pos);
+    }
+    frame.render_widget(
+        Paragraph::new("e.g. \"Dentist Fri 4:30pm-5pm\" · \"Sprint review 12 Jan 10am\"")
+            .style(Style::new().fg(FAINT)),
+        rows[3],
+    );
+}
