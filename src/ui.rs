@@ -271,12 +271,15 @@ pub fn week_cells(app: &App) -> Vec<WeekCell> {
         .collect()
 }
 
-pub fn google_status_text(state: AuthState) -> &'static str {
+pub fn google_status_text(state: AuthState, app_dir: &str) -> String {
     match state {
-        AuthState::Connected => "  Google: Connected",
-        AuthState::Disconnected => {
-            "  Google: not connected — put credentials.json in the app folder, then press r to sign in."
+        AuthState::Connected => "  Google: Connected".into(),
+        AuthState::Disconnected if app_dir.is_empty() => {
+            "  Google: not connected — put credentials.json in the app folder, then press r to sign in.".into()
         }
+        AuthState::Disconnected => format!(
+            "  Google: not connected — put credentials.json in {app_dir}, then press r to sign in."
+        ),
     }
 }
 
@@ -480,7 +483,8 @@ fn draw_google_status(frame: &mut Frame, app: &App, area: Rect) {
         AuthState::Disconnected => WARNING,
     };
     frame.render_widget(
-        Paragraph::new(google_status_text(app.google)).style(bold().bg(SURFACE).fg(color)),
+        Paragraph::new(google_status_text(app.google, &app.app_dir))
+            .style(bold().bg(SURFACE).fg(color)),
         area,
     );
     let note = match (&app.notice, offline_note(app)) {
@@ -1073,10 +1077,14 @@ fn draw_people_input(
     let bg = if focused { INPUT_FOCUS_BG } else { INPUT_BG };
     // Every char with its style; people in the accent colour.
     let mut cells: Vec<(char, Style)> = Vec::new();
-    for email in &input.chosen {
+    for (i, email) in input.chosen.iter().enumerate() {
         let name = app.person_label(email);
         cells.extend(name.chars().map(|c| (c, bold().fg(ACCENT))));
-        cells.extend(", ".chars().map(|c| (c, Style::new().fg(DIM))));
+        // A comma after the last name only while adding more.
+        let last = i + 1 == input.chosen.len();
+        if !last || focused || !input.text.value.is_empty() {
+            cells.extend(", ".chars().map(|c| (c, Style::new().fg(DIM))));
+        }
     }
     let typed_at = cells.len();
     cells.extend(input.text.value.chars().map(|c| (c, Style::new().fg(FG))));
@@ -1160,16 +1168,13 @@ fn draw_suggestions(frame: &mut Frame, app: &App, input: &PeopleInput, field: Re
             } else {
                 ("  ", bold().fg(FG), Style::new().fg(DIM))
             };
+            // Pad to the box's width, so the highlight fills the row.
+            let detail = pad(format!("  {detail}"), inner.width as usize);
             Line::from(vec![
                 Span::styled(marker, main_style),
                 Span::styled(main, main_style),
-                Span::styled(format!("  {detail}"), detail_style),
+                Span::styled(detail, detail_style),
             ])
-            .style(if i == pick {
-                Style::new().bg(ACCENT)
-            } else {
-                Style::new()
-            })
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), inner);

@@ -14,8 +14,16 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
 
 - Build/run: `cargo run --release` (TUI), `cargo run --bin tcali-cli` (legacy CLI).
 - Tests: `cargo test` (~0.3 s, fully offline). `cargo clippy --all-targets` is clean.
-- `credentials.json` / `token.json` live in `$TCALI_DIR`, else the crate root
-  (`env!("CARGO_MANIFEST_DIR")`). Gitignored; may or may not exist locally.
+- The app folder (`credentials.json`, `token.json`, `calendars.json`,
+  `settings.toml`, `cache.json`) is `auth::choose_dir`: `$TCALI_DIR`, else
+  `standard_dir()` (`$XDG_CONFIG_HOME|~/.config/tcali`; macOS
+  `~/Library/Application Support/tcali`; Windows `%APPDATA%\tcali`); but if
+  that has no credentials/token and the crate root
+  (`env!("CARGO_MANIFEST_DIR")`, where versions ≤ 0.3 kept them) does, the
+  crate root is used and a notice says where to move them. `Paths::create_dir`
+  makes it 0700 at start. `tcali --dir` prints it. The crate root's files are
+  gitignored; they exist on the maintainer's machine, so **never** run the
+  binary without `TCALI_DIR` (it would use the real token).
 
 ## File map
 

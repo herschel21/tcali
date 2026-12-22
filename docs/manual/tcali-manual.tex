@@ -243,13 +243,13 @@ your events and sign-in stay between your machine and Google
 If you have used Rust and Google Cloud before, this is all there is to it:
 
 \begin{enumerate}
-  \item Build: \texttt{cargo build -{}-release}.
+  \item Install: \texttt{cargo install -{}-git \repourl}.
   \item Create an OAuth client of type \emph{Desktop app}, with the Google
         Calendar API enabled; download it as \file{credentials.json}.
-  \item Put \file{credentials.json} in a folder of your choice, and set
-        \texttt{TCALI\_DIR} to that folder.
-  \item Run \texttt{target/release/tcali}, sign in in the browser window
-        that opens, and you are in. Press \key{?} for every key.
+  \item Put \file{credentials.json} in the app folder, which
+        \texttt{tcali -{}-dir} prints (\file{\string~/.config/tcali} on Linux).
+  \item Run \texttt{tcali}, sign in in the browser window that opens, and
+        you are in. Press \key{?} for every key.
 \end{enumerate}
 
 The rest of this guide goes through each step in detail, then through
@@ -272,7 +272,23 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 Open a new terminal afterwards and check it with \texttt{cargo -{}-version}.
 If you already have Rust, \texttt{rustup update} brings it up to date.
 
-\subsection{Get the code and build it}
+\subsection{Install TCALI}
+
+The simplest way is to let Cargo fetch, build and install it in one step:
+
+\begin{shell}
+\begin{Verbatim}[commandchars=\\\{\}]
+cargo install --git \repourl
+\end{Verbatim}
+\end{shell}
+
+This takes a minute or two. It puts the \texttt{tcali} command in
+\file{\string~/.cargo/bin}, which the Rust installer already added to your
+\texttt{PATH}. Check it works with \texttt{tcali -{}-version}.
+
+\subsubsection{Or: build it from a copy of the code}
+
+If you want the code itself, for example to change it:
 
 \begin{shell}
 \begin{Verbatim}[commandchars=\\\{\}]
@@ -293,40 +309,56 @@ cp target/release/tcali ~/.local/bin/
 \end{Verbatim}
 \end{shell}
 
-Check it works with \texttt{tcali -{}-version}.
-
-\subsection{Choose the app folder}\label{sec:folder}
+\subsection{The app folder}\label{sec:folder}
 
 TCALI keeps a few small files in one folder, the \emph{app folder}: your
 sign-in key, your sign-in token, your calendar choices, settings, and the
 saved copy of your events (all listed in section~\ref{sec:files}).
 
-By default the app folder is the folder you built TCALI in. It is better to
-choose a folder of your own, so you can delete or move the source code
-without losing your sign-in. Set the \texttt{TCALI\_DIR} environment variable
-in your shell's start-up file (\file{\string~/.bashrc}, \file{\string~/.zshrc}, \ldots):
+It is the usual place for an app's settings, and TCALI creates it the first
+time it runs:
+
+\begin{center}\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{System} & \textbf{App folder} \\ \midrule
+Linux & \file{\string~/.config/tcali} \\
+macOS & \file{\string~/Library/Application Support/tcali} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+To see where it is, run:
 
 \begin{shell}
 \begin{Verbatim}
-export TCALI_DIR="$HOME/.config/tcali"
+tcali --dir
 \end{Verbatim}
 \end{shell}
 
-and create it once with \texttt{mkdir -p \string~/.config/tcali}. Every example in this
-guide assumes the app folder is set up this way.
+To use another folder, set the \texttt{TCALI\_DIR} environment variable in
+your shell's start-up file (\file{\string~/.bashrc}, \file{\string~/.zshrc},
+\ldots), for example \texttt{export TCALI\_DIR="\$HOME/tcali"}.
+
+\begin{tip}[Coming from an older version?]
+Older versions kept these files in the folder TCALI was built in. If they
+are still there, TCALI keeps using them and says so at the top of the
+screen. Move them into the app folder when it suits you: you stay signed
+in.
+\end{tip}
 
 \subsection{Updating}
 
-To update, pull the latest code and build again:
+To update, run the install command again with \texttt{-{}-force}:
 
 \begin{shell}
-\begin{Verbatim}
-cd tcali
-git pull
-cargo build --release
-cp target/release/tcali ~/.local/bin/
+\begin{Verbatim}[commandchars=\\\{\}]
+cargo install --force --git \repourl
 \end{Verbatim}
 \end{shell}
+
+If you built from a copy of the code, run \texttt{git pull} and
+\texttt{cargo build -{}-release} in it instead.
 
 Your app folder is not touched; you stay signed in.
 
@@ -849,11 +881,13 @@ its access. Then delete \file{token.json}.
 \newcommand{\problem}[1]{\par\needspace{4\baselineskip}\vspace{0.5em}%
   \textbf{\sffamily #1}\par\nopagebreak\vspace{0.1em}}
 
-\problem{\shown{Google: not connected --- put credentials.json in the app folder}}
-TCALI can't find your sign-in key. Check that \file{credentials.json} is in
-your app folder and that \texttt{TCALI\_DIR} is set in the terminal you start
-TCALI from (\texttt{echo \$TCALI\_DIR}). The full message, on the status
-line, includes the folder TCALI looked in. Then press \key{r}.
+\problem{\shown{Google: not connected --- put credentials.json in \ldots}}
+TCALI can't find your sign-in key. The message names the folder it looked
+in (\texttt{tcali -{}-dir} prints it too). Check that the file is there and
+is named exactly \file{credentials.json}: browsers often save it as
+\file{client\_secret\_\ldots.json}. If you set \texttt{TCALI\_DIR}, check that
+it is set in the terminal you start TCALI from (\texttt{echo \$TCALI\_DIR}).
+Then press \key{r}.
 
 \problem{Google says ``Access blocked'' or ``access denied''}
 Your app is \emph{External} and in \emph{Testing}, and the account you
@@ -979,7 +1013,7 @@ Press \key{?} in TCALI for the same list.
 
 TCALI also includes \texttt{tcali-cli}, the original menu-driven tool: it
 lists, creates and deletes events with simple prompts, and uses the same app
-folder and sign-in. Run it from the source folder with
-\texttt{cargo run -{}-release -{}-bin tcali-cli}. Most people won't need it.
+folder and sign-in. \texttt{cargo install} puts it next to \texttt{tcali}; run
+it with \texttt{tcali-cli}. Most people won't need it.
 
 \end{document}

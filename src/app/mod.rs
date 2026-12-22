@@ -212,6 +212,8 @@ pub struct App {
     /// Shown / hidden choices made in TCALI (id → shown); calendars not
     /// listed follow Google's "show in list" setting.
     pub cal_prefs: BTreeMap<String, bool>,
+    /// The app folder, to say where credentials.json goes.
+    pub app_dir: String,
     /// (calendar, month) pairs whose events are in `rows`, and being fetched.
     loaded: HashSet<(String, Month)>,
     loading: HashSet<(String, Month)>,
@@ -275,6 +277,7 @@ impl App {
             calendars: Vec::new(),
             calendars_loading: false,
             cal_prefs: BTreeMap::new(),
+            app_dir: String::new(),
             loaded: HashSet::new(),
             loading: HashSet::new(),
             announce_refresh: false,

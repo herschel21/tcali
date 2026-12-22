@@ -16,7 +16,18 @@ fn main() -> std::io::Result<()> {
         println!("tcali {}", tcali::VERSION);
         return Ok(());
     }
-    let paths = Paths::from_env();
+    let (paths, move_to) = Paths::locate();
+    if std::env::args().any(|a| a == "--dir") {
+        println!("{}", paths.dir.display());
+        return Ok(());
+    }
+    if let Err(e) = paths.create_dir() {
+        eprintln!(
+            "Could not create the app folder {}: {e}",
+            paths.dir.display()
+        );
+    }
+    let app_dir = paths.dir.clone();
 
     let worker_paths = paths.clone();
     let (jobs, results) = worker::spawn(move |progress: Sender<JobResult>| {
@@ -46,6 +57,13 @@ fn main() -> std::io::Result<()> {
         Box::new(move || auth_state(&paths)),
     );
     app.cal_prefs = load_calendar_prefs(&prefs_path);
+    app.app_dir = match std::env::var_os("HOME") {
+        Some(home) if !home.is_empty() => match app_dir.strip_prefix(&home) {
+            Ok(rest) => format!("~/{}", rest.display()),
+            Err(_) => app_dir.display().to_string(),
+        },
+        _ => app_dir.display().to_string(),
+    };
     let (user_settings, problems) = settings::load(&settings_path);
     app.apply_settings(&user_settings);
     if let Some(mins) = std::env::var("TCALI_REMIND_MINS")
@@ -71,6 +89,12 @@ fn main() -> std::io::Result<()> {
             n => format!(" (and {} more)", n - 1),
         };
         app.notice = Some(format!("settings.toml {first}{more}"));
+    } else if let Some(to) = move_to {
+        app.notice = Some(format!(
+            "Your TCALI files are in the old folder {}. Move them to {} (or set TCALI_DIR).",
+            app_dir.display(),
+            to.display()
+        ));
     }
     let result = run(
         &mut terminal,

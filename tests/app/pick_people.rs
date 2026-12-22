@@ -69,6 +69,21 @@ fn guests_are_picked_by_name() {
     );
     app.handle_key(key(KeyCode::Down));
     assert!(render(&app, 100, 30).contains("▸ pa@example.com  not met yet · your domain"));
+    // The highlight fills the row, up to the box's right edge.
+    let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    term.draw(|f| ui::draw(f, &app)).unwrap();
+    let buf = term.backend().buffer();
+    let (x, y) = (0..30u16)
+        .flat_map(|y| (0..99u16).map(move |x| (x, y)))
+        .find(|&(x, y)| buf[(x, y)].symbol() == "▸")
+        .expect("the highlighted row");
+    let edge = (x..100)
+        .find(|&e| buf[(e, y)].symbol() == "│")
+        .expect("the box's edge");
+    assert!(
+        (x..edge).all(|c| buf[(c, y)].bg == ui::ACCENT),
+        "highlighted to the edge"
+    );
     app.handle_key(key(KeyCode::Up));
     app.handle_key(key(KeyCode::Tab));
     assert_eq!(
@@ -148,7 +163,17 @@ fn editing_shows_guests_by_name() {
         ["priya@example.com", "sam.patel@example.com"]
     );
     let screen = render(&app, 100, 30);
-    assert!(screen.contains("Priya Sharma, Sam Patel, "), "{screen}");
+    assert!(
+        screen.contains("Priya Sharma, Sam Patel  "),
+        "no comma after the last name: {screen}"
+    );
+    while form(&app).focus != FormField::Guests {
+        app.handle_key(key(KeyCode::Tab));
+    }
+    assert!(
+        render(&app, 100, 30).contains("Priya Sharma, Sam Patel, "),
+        "one to add more after"
+    );
 }
 
 #[test]

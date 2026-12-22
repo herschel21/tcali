@@ -86,7 +86,21 @@ fn delete_event(cal: &mut GoogleCalendar) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
-    let mut cal = GoogleCalendar::new(Paths::from_env(), Box::new(|m: &str| println!("{m}")));
+    let (paths, move_to) = Paths::locate();
+    if let Some(to) = move_to {
+        println!(
+            "Note: your TCALI files are in the old folder {}. Move them to {}.",
+            paths.dir.display(),
+            to.display()
+        );
+    }
+    if let Err(e) = paths.create_dir() {
+        println!(
+            "Could not create the app folder {}: {e}",
+            paths.dir.display()
+        );
+    }
+    let mut cal = GoogleCalendar::new(paths, Box::new(|m: &str| println!("{m}")));
     loop {
         println!(
             "

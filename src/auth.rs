@@ -42,12 +42,15 @@ pub enum AuthState {
     Disconnected,
 }
 
-/// Where `credentials.json` and `token.json` live.
+/// Where `credentials.json`, `token.json` and the rest live: the app folder.
 ///
-/// `$TCALI_DIR` if set, else the project root (the crate directory), so the
-/// app finds them regardless of the directory it is started from.
+/// `$TCALI_DIR` if set, else the usual place for app settings
+/// (`~/.config/tcali`; macOS `~/Library/Application Support/tcali`;
+/// Windows `%APPDATA%\tcali`). See [`choose_dir`].
 #[derive(Debug, Clone)]
 pub struct Paths {
+    /// The app folder itself.
+    pub dir: PathBuf,
     pub credentials: PathBuf,
     pub token: PathBuf,
     /// Which calendars are shown (choices made with `c`).
@@ -62,6 +65,7 @@ impl Paths {
     pub fn in_dir(dir: impl AsRef<Path>) -> Self {
         let dir = dir.as_ref();
         Paths {
+            dir: dir.to_path_buf(),
             credentials: dir.join("credentials.json"),
             token: dir.join("token.json"),
             calendar_prefs: dir.join("calendars.json"),
@@ -71,10 +75,70 @@ impl Paths {
     }
 
     pub fn from_env() -> Self {
-        match std::env::var_os("TCALI_DIR") {
-            Some(dir) => Self::in_dir(dir),
-            None => Self::in_dir(env!("CARGO_MANIFEST_DIR")),
+        Self::locate().0
+    }
+
+    /// The app folder, and where to move the files to if they are still in
+    /// the folder TCALI was built in (older versions kept them there).
+    pub fn locate() -> (Self, Option<PathBuf>) {
+        let set = std::env::var_os("TCALI_DIR")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from);
+        let (dir, move_to) = choose_dir(set, standard_dir(), Path::new(env!("CARGO_MANIFEST_DIR")));
+        (Self::in_dir(dir), move_to)
+    }
+
+    /// Create the app folder if it is missing (private to you).
+    pub fn create_dir(&self) -> std::io::Result<()> {
+        let mut b = fs::DirBuilder::new();
+        b.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            b.mode(0o700);
         }
+        b.create(&self.dir)
+    }
+}
+
+/// The usual folder for this app's settings on this system.
+pub fn standard_dir() -> Option<PathBuf> {
+    let home = || {
+        std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .map(PathBuf::from)
+    };
+    if cfg!(target_os = "macos") {
+        return home().map(|h| h.join("Library/Application Support/tcali"));
+    }
+    if cfg!(windows) {
+        return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("tcali"));
+    }
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| home().map(|h| h.join(".config")))
+        .map(|c| c.join("tcali"))
+}
+
+/// Pick the app folder: `set` (`$TCALI_DIR`) wins; then the standard folder
+/// if it has your files; then `old` (the build folder, where older versions
+/// kept them) if it has them, with the standard folder to move them to;
+/// else the standard folder.
+pub fn choose_dir(
+    set: Option<PathBuf>,
+    standard: Option<PathBuf>,
+    old: &Path,
+) -> (PathBuf, Option<PathBuf>) {
+    let has_files =
+        |d: &Path| d.join("credentials.json").is_file() || d.join("token.json").is_file();
+    if let Some(dir) = set {
+        return (dir, None);
+    }
+    match standard {
+        Some(std) if has_files(&std) || !has_files(old) || std == old => (std, None),
+        Some(std) => (old.to_path_buf(), Some(std)),
+        None => (old.to_path_buf(), None),
     }
 }
 
@@ -525,6 +589,39 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn app_folder() {
+        let root = temp_dir("app-folder");
+        let (std, old, set) = (root.join("std"), root.join("old"), root.join("set"));
+        fs::create_dir_all(&old).unwrap();
+        let pick = |set: Option<&PathBuf>| choose_dir(set.cloned(), Some(std.clone()), &old);
+
+        // A fresh install: the standard folder (TCALI_DIR still wins).
+        assert_eq!(pick(None), (std.clone(), None));
+        assert_eq!(pick(Some(&set)), (set.clone(), None));
+        // Files in the build folder from an older version: keep using them,
+        // and say where they belong.
+        fs::write(old.join("token.json"), "{}").unwrap();
+        assert_eq!(pick(None), (old.clone(), Some(std.clone())));
+        assert_eq!(pick(Some(&set)), (set.clone(), None));
+        // Once they're moved, the standard folder.
+        fs::create_dir_all(&std).unwrap();
+        fs::write(std.join("credentials.json"), "{}").unwrap();
+        assert_eq!(pick(None), (std.clone(), None));
+        // No home folder at all: the build folder.
+        assert_eq!(choose_dir(None, None, &old), (old.clone(), None));
+
+        let paths = Paths::in_dir(root.join("new/tcali"));
+        paths.create_dir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&paths.dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

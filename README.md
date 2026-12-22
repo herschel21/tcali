@@ -1,229 +1,242 @@
-# TCALI
+<h1 align="center">TCALI</h1>
 
-A keyboard-driven terminal UI for Google Calendar, written in Rust
-([ratatui](https://ratatui.rs)). It shows one day at a time, like Google
-Calendar's day view, with a mini month calendar and a 7-day week strip.
+<p align="center">
+  <b>Your Google Calendar, in the terminal.</b><br>
+  See your day at a glance, join calls with one key, find a time that suits everyone,
+  and never leave the keyboard.
+</p>
 
+<p align="center">
+  <img alt="Linux and macOS" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS-4F7CFF">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-E8B93E">
+  <img alt="Google Calendar" src="https://img.shields.io/badge/works%20with-Google%20Calendar-3FBF6F">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/day.png" alt="TCALI's day view: a month calendar on the left, today's events on the right with a red 'now' line, and a week strip below" width="860">
+</p>
+
+## Why you might like it
+
+- ⚡ **Fast and quiet.** It opens instantly, even offline, and stays out of your way.
+- 📞 **One key to join a call.** `J` joins whatever meeting is on now or about to start: Meet, Zoom, Teams, Webex and more.
+- 🗓️ **Your whole day in one view.** All your calendars in their own colours, with a "now" line and a heads-up for what's next.
+- 👥 **Add people by name.** Type `pri` and pick *Priya Sharma*. No more copying email addresses.
+- 🔍 **Find a free slot with colleagues.** TCALI checks everyone's calendars and lists only the times that suit all of you.
+- ✍️ **Type times like you'd say them.** `tomorrow 3pm`, `fri 10:30`, `+45m`.
+- 🔔 **Desktop reminders** a few minutes before each meeting.
+- 🔒 **Private.** It talks only to Google. There is no server in between and no account to make.
+
+## A quick tour
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/details.png" alt="Event details: time, Meet link, dial-in, room, guests and their answers">
+      <p align="center"><b>Event details.</b> The call link, dial-in, room and who's coming. <code>o</code> joins, <code>a</code>/<code>m</code>/<code>x</code> answers the invite.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/guests.png" alt="The new-event form, with a list of matching people under the Guests field">
+      <p align="center"><b>Guests by name.</b> People you meet most come first. Groups and new colleagues work too.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/free_people.png" alt="Free time: open gaps over the next two weeks that suit you and Sam">
+      <p align="center"><b>Free time.</b> Gaps that suit you <i>and</i> the people you add. <code>Enter</code> books one.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/agenda.png" alt="The agenda: the next two weeks of events in one list">
+      <p align="center"><b>Agenda.</b> The next two weeks in one list. <code>A</code> switches between it and the day view.</p>
+    </td>
+  </tr>
+</table>
+
+## Getting started
+
+Setup takes about ten minutes, once. You need **Linux or macOS** and a **Google account**.
+
+### 1. Install TCALI
+
+TCALI is built with Rust. If you don't have it, install it first (and open a new terminal afterwards):
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
-╭───────────────────────╮ TODAY · Tue, 2026-02-03
-│     February 2026     │ ALL-DAY
-│                       │   ALL DAY  Holiday
-│ Mo Tu We Th Fr Sa Su  │ TIMED
-│                    1  │   09:00 – 10:00  Team Meeting
-│  2  3· 4  5  6  7  8  │   14:00 – 15:00  Project Review
-╰───────────────────────╯
-   MON 2    TUE 3·   WED 4  …
+
+Then install TCALI:
+
+```sh
+cargo install --git https://github.com/herschel21/tcali.git
 ```
 
-The **user guide** for people using TCALI, from creating the Google sign-in
-key to every feature, is
-[docs/manual/tcali-manual.pdf](docs/manual/tcali-manual.pdf) (source:
-`tcali-manual.tex`; rebuild with `latexmk -lualatex tcali-manual.tex` in
-that folder).
+This adds the `tcali` command. Check it with `tcali --version`.
 
-## Setup
+### 2. Create your Google sign-in key
 
-1. In Google Cloud Console, create an **OAuth client ID** of type *Desktop
-   app* with the Google Calendar API enabled, and download it as
-   `credentials.json` into this folder (the project root).
-2. Build and run:
+Google only lets an app read your calendar if it has a sign-in key (an "OAuth client"). You make your own for free in the Google Cloud Console. If someone in your organization already made one, they can give you their `credentials.json`, and you can skip to step 3.
 
-   ```sh
-   cargo run --release
-   ```
+<details>
+<summary><b>Show me how</b> (about 5 minutes)</summary>
 
-   On first launch a browser opens for Google sign-in; the token is saved as
-   `token.json` (owner-readable only). Both files are gitignored. A
-   `token.json` written by the old Python TCALI is reused as-is.
+<br>
 
-To keep the two files elsewhere, set `TCALI_DIR=/path/to/dir`.
+At [console.cloud.google.com](https://console.cloud.google.com), signed in with the account whose calendar you want:
 
-## Keys
+1. **Create a project.** In the project picker at the top, choose *New project*, call it `TCALI` and select it.
+2. **Turn on the Calendar API.** Go to *APIs & Services → Library*, search for **Google Calendar API** and press *Enable*.
+3. **Describe the app.** Open *Google Auth Platform* (in older consoles, *OAuth consent screen*) and press *Get started*. Enter a name (`TCALI`) and your email address. For *Audience*:
+   - choose **Internal** if you have a work (Google Workspace) account;
+   - otherwise choose **External**, then add your own Google account under *Audience → Test users*.
+4. **Create the client.** Open *Clients → Create client*, choose **Desktop app**, and press *Create*.
+5. **Download it.** Press *Download JSON* and rename the file to **`credentials.json`**.
 
-| Key | Action |
+> **Tip:** an *External* app that is still in testing makes you sign in again every 7 days. To avoid that, publish it under *Audience → Publish app*.
+
+</details>
+
+### 3. Put the key in TCALI's folder
+
+TCALI keeps its few files in one folder. To see where it is, run:
+
+```sh
+tcali --dir
+```
+
+It is `~/.config/tcali` on Linux and `~/Library/Application Support/tcali` on macOS. Move `credentials.json` there:
+
+```sh
+mkdir -p "$(tcali --dir)" && mv ~/Downloads/credentials.json "$(tcali --dir)/"
+```
+
+### 4. Run it
+
+```sh
+tcali
+```
+
+Your browser opens on Google's sign-in page:
+1. Choose your account.
+2. If Google says it *hasn't verified this app*, that's expected, because it's the app you just made: choose *Continue*.
+3. Allow access to your calendar.
+
+Back in the terminal, your calendar loads. That's it 🎉 Press `?` at any time to see every key.
+
+## Everyday keys
+
+| Key | What it does |
 |---|---|
-| `j` / `k` (`↓` / `↑`) | next / previous event on the day |
-| `Enter` (or `v`) | event details: time, call link, dial-in, location, description, links |
-| `o` | join the selected event's call (Meet, Zoom, Teams, Webex…) in the browser |
-| `J` | join the call that's on now or starts within 10 minutes, from any day |
-| `[` / `]` | previous / next day |
-| `h` / `l` (`←` / `→`) | previous / next week |
-| `PgUp` / `PgDn` | previous / next month in the mini calendar |
-| `t` (or `g`) | today |
-| `A` | agenda: the next two weeks in one list (`A` again: back to one day) |
-| `f` | free time: open gaps in your working hours; `Enter` books one |
-| `Tab` | mini calendar grid (`hjkl` move, `Enter` opens the day) → week strip (`h`/`l`) → back |
-| `Esc` / `Shift-Tab` | back to the event list |
-| `n` / `e` / `d` | new / edit / delete event |
-| `a` | quick add in plain English: `Lunch with Sam tomorrow 1pm` (parsed by Google) |
-| `/` | search titles, places, notes and guests, a year back and ahead |
-| `c` | calendars: show / hide each of your calendars |
-| `r` | refresh |
-| `?` | full key reference |
-| `q` (or `Ctrl-C`) | quit |
+| `j` `k` &nbsp;or&nbsp; `↓` `↑` | move between events |
+| `Enter` | event details |
+| `J` | **join the call** that's on now or starting soon |
+| `o` | join the selected event's call |
+| `[` `]` | previous / next day |
+| `h` `l` &nbsp;or&nbsp; `←` `→` | previous / next week |
+| `t` | back to today |
+| `n` | new event |
+| `a` | quick add in plain English: `Lunch with Sam tomorrow 1pm` |
+| `e` `d` | edit / delete |
+| `A` | agenda: the next two weeks |
+| `f` | find free time (`Tab` to add people) |
+| `/` | search |
+| `c` | choose which calendars to show |
+| `?` | all keys |
+| `q` | quit |
 
-Events with a call show a `▶ Meet` / `▶ Zoom` / … tag. The call link comes
-from the event's Google Meet / conferencing data, or a known meeting URL
-pasted into the location or description. In the details panel: `o` joins,
-`y` copies the link (clipboard tool, or the terminal via OSC 52), `w` opens
-the event in Google Calendar, `e` / `d` edit / delete, `j` / `k` scroll,
-`Esc` closes. On an invitation, `a` / `m` / `x` answer it: accept, maybe or
-decline (only your own answer changes; for a recurring event, just that
-occurrence).
+<details>
+<summary><b>Typing dates and times</b></summary>
 
-Event form: a new event starts at the next half hour when it's for today
-(at 15:20 → 15:30–16:30), or at the start of your working hours on any
-other day; it's an hour long. The fields go title, start, end, then the
-switches. Tabbing into Start or End selects the time, so typing `3pm` or
-`+30m` replaces it (`←` / `→` edit it in place instead; `[` / `]` move it by
-15 minutes). `Tab` / `Shift-Tab` between fields, `Space` or `a` toggles all-day
-(on the switch), `m` adds a Google Meet link (an existing call is kept),
-`←` / `→` picks the calendar for a new event and, on the Repeat line, how
-it repeats (daily, every weekday, weekly, monthly, annually). Guests are
-picked by name: type part of one (`pri`) and a list shows matching people
-from your events, most-met first, plus any `[groups]` from the settings and
-a guess on your own domain (`ravi` → `ravi@yourcompany.com`, never for
-gmail.com and the like). `↑` / `↓` choose, `Tab` or `Enter` adds, `Esc`
-hides the list; `Backspace` at the start removes the last person. A full
-email address works too (a comma or space after it adds it). "Email guests" (on by default for a new
-event, and for an edit once the guest list changes) sends Google's
-invitations / updates. `Enter` or `Ctrl-S` saves, `Esc` cancels. Delete
-confirm: `y` deletes, `n` / `Esc` cancels.
+<br>
 
-Times can be typed loosely; the line above each field shows how it was read
-(`→ Thu 05 Feb 2026, 14:30`):
+In the event form, type times loosely. TCALI shows how it read each one (`→ Thu 05 Feb 2026, 14:30`), so you can check before saving.
 
-| Field | Examples |
+| Field | You can type |
 |---|---|
-| Start | `14:30` · `2pm` · `2:30pm` · `noon` · `tomorrow 9am` · `fri 3pm` · `5 feb 10:00` · `2026-02-05 14:30` |
-| End | any of those, or a length: `+30m` · `+1h` · `+1h30m` · `+1.5h` · `+90`; a time before the start means the next day |
-| All-day | `fri` · `5 feb` · `2026-02-05`; end `+3d` = three days long |
+| Start | `14:30` · `2pm` · `noon` · `tomorrow 9am` · `fri 3pm` · `5 feb 10:00` |
+| End | any of those, or a length: `+30m` · `+1h` · `+1h30m` · `+90` |
+| All-day | `fri` · `5 feb` · `2026-02-05`; end `+3d` for three days |
 
-Changing the start moves the end with it (the length stays the same), and
-`[` / `]` move the focused time by 15 minutes (all-day: a day).
+A new event for today starts at the next half hour. `[` and `]` move a time by 15 minutes.
 
-## Calendars
+</details>
 
-TCALI shows all your calendars that are ticked in Google Calendar's own
-list (your main one, other calendars you own, shared and subscribed ones),
-each row with its calendar's colour (or the event's colour, if it has one).
-`c` opens the list: `Space` shows or hides a calendar. The choice is saved in
-`calendars.json` next to `token.json` (gitignored) and does not change
-Google Calendar itself.
+<details>
+<summary><b>Adding guests by name</b></summary>
 
-- An event on several of your calendars is listed once.
-- Read-only calendars (holidays, a colleague's shared calendar) can't be
-  edited or deleted from.
-- Reminders, `J` and the now/next line only use calendars you own, so a
-  colleague's calendar you are watching never pings you.
+<br>
 
-Today's list marks the current time (`── now 10:30 ──`), dims events that
-are over and flags the one in progress with `●`. When no message is showing,
-the status bar says what's on now and next (`Now: Review until 11:00 · Next:
-Client at 11:00 (in 30 min) — J joins Meet`).
+In *Guests* (or in free time, after `Tab`), start typing a name. A list of matching people opens:
 
-About 5 minutes before each timed event you get a desktop notification
-(`notify-send` on Linux, Notification Center on macOS). Set
-`TCALI_REMIND_MINS=10` to change the lead time, or `0` to turn reminders off.
-Events you declined are struck through and skipped by `J`, reminders and the
-now/next line. Multi-day events appear on every day they cover.
+- **People from your events**, most-met first.
+- **Your groups** from the settings: `design` adds everyone in it.
+- **A guess for a colleague you haven't met yet:** `ravi` offers `ravi@yourcompany.com`. TCALI never guesses on public addresses like gmail.com.
 
-Events load a month at a time around the day you're viewing (plus the
-current month), fetching more as you move, and refresh quietly every 5
-minutes.
+`↑`/`↓` choose, `Tab` or `Enter` adds, `Esc` closes the list, and `Backspace` removes the last person. A full email address works too.
 
-## Search
-
-`/` opens search: type a word and press `Enter`. Google matches titles,
-places, notes and guests across your shown calendars, from a year ago to a
-year ahead. Results are in date order, starting on the first upcoming one
-(past ones are dimmed above a `today` line); a repeating event is listed
-once, as its next occurrence. `↑` / `↓` choose and `Enter` opens the event's
-day with it selected; `/` again brings the last search back.
-
-## Agenda and free time
-
-`A` switches the right pane to an agenda: every event of the two weeks from
-the open day, under a heading per day (empty days are skipped). `j` / `k`
-move across days, `[` / `]` and `h` / `l` move the window, and `A` again
-opens the selected event's day.
-
-`f` lists the gaps in your working hours (Mon–Fri, 09:00–18:00) over the
-next two weeks — from now, or from the open day if it is later. `←` / `→`
-set the length you need (15 min to 3 h); `Enter` opens the new-event form
-on that gap. Only your own calendars count; events you declined, events
-marked "Free" and all-day events don't block time. Set
-`TCALI_WORK_HOURS=8-17` (or `work_hours` in settings) for other hours.
-
-To find a time **with other people**, press `Tab` in the finder, add them
-by name (as for guests) or email, and `Enter`: Google's free/busy check adds
-their busy times, so only gaps that suit everyone are left. People whose
-calendars you can't see (outside your organization, or not shared) are
-named, and don't count. Booking a gap puts them in the new event's guests.
-
-## Offline copy
-
-After each complete refresh TCALI saves the calendars and events it loaded
-to `cache.json` (owner-only, next to `token.json`, gitignored). The next
-start shows them at once while it refreshes, and if the network or sign-in
-fails they stay on screen, with "saved copy from …" at the top right. Delete
-the file any time; it is rebuilt.
+</details>
 
 ## Settings
 
-Optional: create `settings.toml` next to `token.json` (gitignored). Every
-line is optional:
+All optional. Create `settings.toml` in TCALI's folder (`tcali --dir`):
 
 ```toml
-work_hours = "9-18"      # the free-time finder's working hours
-remind_minutes = 5       # desktop reminder lead time (0 = off)
-agenda_days = 14         # days the agenda (A) lists, 1–62
+work_hours = "9-18"      # your working hours, for free time and new events
+remind_minutes = 5       # reminder before each meeting (0 = off)
+agenda_days = 14         # how many days the agenda shows
 start_in_agenda = false  # open in the agenda instead of the day view
-meet_by_default = false  # new events start with Google Meet ticked
+meet_by_default = false  # tick "Google Meet" on new events
 
-# Groups you can add by name, as guests or in free time ("design" adds both)
+# Groups you can add by name, as guests or in free time
 [groups]
-design = "priya@example.com, sam@example.com"
+design = "priya@example.com, sam@example.com, alex@example.com"
 ```
 
-A line TCALI can't use is named at the top of the screen at start
-(it stays until you press a key); the rest still apply. The environment
-variables `TCALI_REMIND_MINS` and `TCALI_WORK_HOURS` win over the file.
+If a line has a mistake, TCALI tells you at the top of the screen and uses the rest.
 
-## Repeating events
+## Your privacy
 
-Repeating events are marked `↻`. `e`, `d` and the RSVP keys ask which
-occurrences you mean, like Google Calendar:
+TCALI connects only to Google, and everything it keeps stays in its folder on your computer:
 
-- **Edit:** *This event* or *All events*. Editing all events changes the
-  series' title, notes, guests and time of day; the series keeps its days
-  (to move it to another weekday, use Google Calendar — `w` in details).
-- **Delete:** *This event*, *This and following events* (the series ends
-  before this one) or *All events*.
-- **Answer an invitation:** *This event* or *All events*.
+| File | What it is |
+|---|---|
+| `credentials.json` | the sign-in key you made. It identifies the app, not you. |
+| `token.json` | your sign-in. **Never share this file.** |
+| `cache.json` | a saved copy of your events, so TCALI opens instantly and works offline |
+| `calendars.json`, `settings.toml` | your choices |
 
-New events (and one-off events you edit) can be made to repeat from the
-form's Repeat line.
+Only your user account can read your sign-in and saved events. To withdraw access at any time, remove TCALI at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and delete `token.json`.
 
-## Legacy CLI
+## Something not working?
 
-`cargo run --bin tcali-cli` is the original menu-driven CLI (list, create,
-delete), sharing the same credentials.
+- **"Google: not connected — put credentials.json in …"**: the file isn't in the folder the message names. Browsers often save it as `client_secret_….json`, so rename it.
+- **"Access blocked" when signing in**: your app is *External*, and your account isn't one of its test users. Add it (step 2.3).
+- **Asked to sign in again after a week**: see the tip in step 2.
+- **Updating:** run `cargo install --force --git https://github.com/herschel21/tcali.git`. You stay signed in.
 
-## Development
+## The full guide
+
+Everything else (repeating events, answering invitations, reminders, every key and more troubleshooting) is in the **[user guide (PDF)](docs/manual/tcali-manual.pdf)**.
+
+---
+
+<details>
+<summary><b>For developers</b></summary>
+
+<br>
 
 ```sh
-cargo test            # offline, no Google access (see below)
+git clone https://github.com/herschel21/tcali.git && cd tcali
+cargo run --release   # the app
+cargo test            # offline: no Google access needed
 cargo clippy --all-targets
 ```
 
-- `tests/app/`: the whole app against a fake backend, with a fixed
-  "today" so results never depend on the date or timezone.
-- `tests/google_api.rs`: the real API client against a local mock of the
-  Google Calendar API (real HTTP on 127.0.0.1): URLs and escaping, headers,
-  bodies, paging, token refresh, and errors. The mock is strict where Google
-  is: a stale token gets 401, a bodiless POST without `Content-Length` gets
-  411, an out-of-date `If-Match` gets 412.
+- `tests/app/` runs the whole app against a fake Google, with a fixed "today", so results never depend on the date or timezone.
+- `tests/google_api.rs` runs the real API client against a local mock of the Google Calendar API.
+- Testing against a real calendar is done by hand: see [docs/google-calendar-manual-test.md](docs/google-calendar-manual-test.md).
+- How the code fits together: [UNDERSTANDING.md](UNDERSTANDING.md).
+- The user guide is LaTeX: run `latexmk -lualatex tcali-manual.tex` in `docs/manual`.
+- `TCALI_DIR=/some/folder` uses another app folder, which is handy for testing with an empty one.
+- `tcali-cli` is the original menu-driven tool (list, create, delete).
 
-Testing against a real calendar is done by hand: see
-[docs/google-calendar-manual-test.md](docs/google-calendar-manual-test.md).
+</details>

@@ -7,13 +7,26 @@ The agent has NOT authenticated, NOT opened a browser for OAuth, and NOT
 touched the real calendar. Use this checklist yourself.
 
 Setup assumed:
-- `credentials.json` (OAuth Desktop) is in the project root
+- `credentials.json` (OAuth Desktop) is in the app folder (`tcali --dir`;
+  older setups: the project root, still used while the files are there)
 - Run: `cargo run --release`
 
 When creating test events, use an unmistakable title like `TCALI MANUAL TEST`
 and delete them afterwards.
 
 ---
+
+## App folder
+
+- [ ] With your files still in the project root and no `TCALI_DIR`: TCALI
+      starts Connected, and the top line says your files are in the old
+      folder and where to move them; `tcali --dir` prints the project root
+- [ ] Move `credentials.json`, `token.json`, `calendars.json`,
+      `settings.toml`, `cache.json` to `~/.config/tcali` → restart: no
+      notice, still Connected (no sign-in), calendars and settings as before;
+      `tcali --dir` prints `~/.config/tcali`; `ls -ld ~/.config/tcali` shows
+      `drwx------` if TCALI created it
+- [ ] `cargo install --path .` then `tcali` from another folder → same
 
 ## Authentication
 
