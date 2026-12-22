@@ -62,7 +62,7 @@ fn find_a_time_with_people() {
     enter(&mut app);
     let f = form(&app);
     assert_eq!(f.start.value, "2026-02-03 15:00");
-    assert_eq!(f.guests.value, "sam@example.com, x@other.org");
+    assert_eq!(f.guests.emails(), ["sam@example.com", "x@other.org"]);
     assert!(f.notify, "a new event emails its guests");
 
     // An answer that arrives after the finder closed is dropped.

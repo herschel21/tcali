@@ -149,6 +149,7 @@ impl App {
             .flat_map(|(cal, evs)| evs.iter().map(move |e| (cal, e)))
             .map(|(cal, e)| self.make_row(e, cal))
             .collect();
+        self.rebuild_people();
         let months = self.needed_months();
         self.loaded = self
             .calendars
@@ -179,6 +180,7 @@ impl App {
         });
         let new: Vec<Row> = events.iter().map(|e| self.make_row(e, cal)).collect();
         self.rows.extend(new);
+        self.rebuild_people();
         let view = self.view();
         self.cursor = keep
             .and_then(|id| view.iter().position(|r| r.id == id))

@@ -80,7 +80,12 @@ switches. Tabbing into Start or End selects the time, so typing `3pm` or
 (on the switch), `m` adds a Google Meet link (an existing call is kept),
 `←` / `→` picks the calendar for a new event and, on the Repeat line, how
 it repeats (daily, every weekday, weekly, monthly, annually). Guests are
-email addresses separated by commas; "Email guests" (on by default for a new
+picked by name: type part of one (`pri`) and a list shows matching people
+from your events, most-met first, plus any `[groups]` from the settings and
+a guess on your own domain (`ravi` → `ravi@yourcompany.com`, never for
+gmail.com and the like). `↑` / `↓` choose, `Tab` or `Enter` adds, `Esc`
+hides the list; `Backspace` at the start removes the last person. A full
+email address works too (a comma or space after it adds it). "Email guests" (on by default for a new
 event, and for an edit once the guest list changes) sends Google's
 invitations / updates. `Enter` or `Ctrl-S` saves, `Esc` cancels. Delete
 confirm: `y` deletes, `n` / `Esc` cancels.
@@ -150,8 +155,8 @@ on that gap. Only your own calendars count; events you declined, events
 marked "Free" and all-day events don't block time. Set
 `TCALI_WORK_HOURS=8-17` (or `work_hours` in settings) for other hours.
 
-To find a time **with other people**, press `Tab` in the finder, type
-their emails (commas between) and `Enter`: Google's free/busy check adds
+To find a time **with other people**, press `Tab` in the finder, add them
+by name (as for guests) or email, and `Enter`: Google's free/busy check adds
 their busy times, so only gaps that suit everyone are left. People whose
 calendars you can't see (outside your organization, or not shared) are
 named, and don't count. Booking a gap puts them in the new event's guests.
@@ -175,6 +180,10 @@ remind_minutes = 5       # desktop reminder lead time (0 = off)
 agenda_days = 14         # days the agenda (A) lists, 1–62
 start_in_agenda = false  # open in the agenda instead of the day view
 meet_by_default = false  # new events start with Google Meet ticked
+
+# Groups you can add by name, as guests or in free time ("design" adds both)
+[groups]
+design = "priya@example.com, sam@example.com"
 ```
 
 A line TCALI can't use is named at the top of the screen at start

@@ -35,8 +35,8 @@ pub struct FreeState {
     /// Index into [`FREE_LENGTHS`].
     pub length: usize,
     pub cursor: usize,
-    /// "With": people (emails) whose busy times count too.
-    pub with: TextInput,
+    /// "With": people whose busy times count too.
+    pub with: PeopleInput,
     /// Typing in the "With" field (else the keys move in the list).
     pub typing: bool,
     /// The people last looked up, their busy times (local), and those
@@ -134,7 +134,7 @@ impl App {
 
     /// Enter in the "With" field: ask Google when those people are busy.
     pub(super) fn look_up_others(&mut self, st: &mut FreeState) {
-        let ids = split_guests(&st.with.value);
+        let ids = st.with.emails();
         if let Some(bad) = ids.iter().find(|g| !looks_like_email(g)) {
             st.error = Some(format!("\"{bad}\" isn't an email address."));
             return;
@@ -164,14 +164,16 @@ impl App {
         };
         let mut st = st.clone();
         if st.typing {
-            match key.code {
-                KeyCode::Tab | KeyCode::Esc | KeyCode::Down | KeyCode::BackTab => st.typing = false,
-                KeyCode::Enter => {
-                    st.typing = false;
-                    self.look_up_others(&mut st);
-                }
-                _ => {
-                    st.with.handle(key);
+            if let pick::PickKey::NotMine = pick::pick_key(&self.people, &mut st.with, key) {
+                match key.code {
+                    KeyCode::Tab | KeyCode::Esc | KeyCode::Down | KeyCode::BackTab => {
+                        st.typing = false
+                    }
+                    KeyCode::Enter => {
+                        st.typing = false;
+                        self.look_up_others(&mut st);
+                    }
+                    _ => {}
                 }
             }
             self.modal = Some(Modal::Free(st));
@@ -201,7 +203,7 @@ impl App {
                 let fmt = |t: NaiveDateTime| t.format("%Y-%m-%d %H:%M").to_string();
                 let mut f = self.blank_form(&fmt(slot.start), &fmt(end));
                 if !st.looked_up.is_empty() {
-                    f.guests = TextInput::new(&st.looked_up.join(", "));
+                    f.guests = PeopleInput::from_emails(&st.looked_up);
                 }
                 self.modal = Some(Modal::Form(f));
                 return;

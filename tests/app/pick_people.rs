@@ -1,0 +1,170 @@
+//! Picking guests and free-time people by name.
+
+use super::*;
+use tcali::model::Attendee;
+
+fn guest(email: &str, name: Option<&str>) -> Attendee {
+    Attendee {
+        email: email.into(),
+        display_name: name.map(str::to_string),
+        response_status: "accepted".into(),
+        ..Default::default()
+    }
+}
+
+/// Today: a meeting with Priya and Sam (and you); tomorrow, Priya again.
+fn people_fake() -> Fake {
+    let mut fake = Fake::with_events();
+    let mut review = timed("r", "Review", today(), (14, 0), (15, 0));
+    review.attendees = vec![
+        Attendee {
+            email: "me@example.com".into(),
+            is_self: true,
+            ..Default::default()
+        },
+        guest("priya@example.com", Some("Priya Sharma")),
+        guest("sam.patel@example.com", Some("Sam Patel")),
+        Attendee {
+            resource: true,
+            ..guest("room-4@resource.calendar.google.com", Some("Room 4"))
+        },
+    ];
+    let mut sync = timed("y", "Sync", today() + Duration::days(1), (10, 0), (10, 30));
+    sync.attendees = vec![guest("priya@example.com", None)];
+    fake.events.extend([review, sync]);
+    fake
+}
+
+#[test]
+fn guests_are_picked_by_name() {
+    let mut fake = people_fake();
+    let mut app = started(&mut fake);
+    press(&mut app, "nPlanning");
+    while form(&app).focus != FormField::Guests {
+        app.handle_key(key(KeyCode::Tab));
+    }
+    assert!(render(&app, 100, 30).contains("type a name or an email"));
+
+    press(&mut app, "pri");
+    let screen = render(&app, 100, 30);
+    assert!(
+        screen.contains("▸ Priya Sharma  priya@example.com  · 2 events"),
+        "{screen}"
+    );
+    assert!(!screen.contains("Room 4"), "rooms aren't people");
+    assert!(ui::key_hints(&app).contains(&("Tab/Enter", "add")));
+    enter(&mut app); // adds Priya; doesn't save
+    assert!(matches!(app.modal, Some(Modal::Form(_))));
+    assert_eq!(form(&app).guests.emails(), ["priya@example.com"]);
+    assert!(form(&app).notify, "a new event emails its guests");
+    assert!(render(&app, 100, 30).contains("Priya Sharma, "));
+
+    // A word of the name, ↓ to the next match, Tab adds it.
+    press(&mut app, "pa");
+    let found = app.suggestions(&form(&app).guests);
+    assert_eq!(
+        found.iter().flat_map(|s| s.emails()).collect::<Vec<_>>(),
+        ["sam.patel@example.com", "pa@example.com"],
+        "Sam, then a guess on your domain"
+    );
+    app.handle_key(key(KeyCode::Down));
+    assert!(render(&app, 100, 30).contains("▸ pa@example.com  not met yet · your domain"));
+    app.handle_key(key(KeyCode::Up));
+    app.handle_key(key(KeyCode::Tab));
+    assert_eq!(
+        form(&app).guests.emails(),
+        ["priya@example.com", "sam.patel@example.com"]
+    );
+    assert_eq!(
+        form(&app).focus,
+        FormField::Guests,
+        "Tab added, didn't move on"
+    );
+
+    // Backspace at the start takes the last person off, whole.
+    app.handle_key(key(KeyCode::Backspace));
+    assert_eq!(form(&app).guests.emails(), ["priya@example.com"]);
+
+    // Esc hides the list (the form stays); a full address still works.
+    press(&mut app, "s");
+    app.handle_key(key(KeyCode::Esc));
+    assert!(matches!(app.modal, Some(Modal::Form(_))));
+    assert!(app.suggestions(&form(&app).guests).is_empty());
+    app.handle_key(key(KeyCode::Backspace));
+    press(&mut app, "lee@other.org, ");
+    assert_eq!(
+        form(&app).guests.emails(),
+        ["priya@example.com", "lee@other.org"]
+    );
+    ctrl(&mut app, 's');
+    let jobs = user_jobs(&mut app);
+    let [Job::Save { payload, .. }] = &jobs[..] else {
+        panic!("{jobs:?}")
+    };
+    assert_eq!(
+        payload.guests,
+        Some(vec!["priya@example.com".into(), "lee@other.org".into()])
+    );
+    assert!(payload.notify);
+}
+
+#[test]
+fn groups_from_settings_add_everyone() {
+    let mut fake = people_fake();
+    let mut app = started(&mut fake);
+    let (s, problems) =
+        tcali::settings::parse("[groups]\ndesign = \"priya@example.com, alex@example.com\"\n");
+    assert!(problems.is_empty());
+    app.apply_settings(&s);
+    press(&mut app, "n");
+    while form(&app).focus != FormField::Guests {
+        app.handle_key(key(KeyCode::Tab));
+    }
+    press(&mut app, "des");
+    let screen = render(&app, 120, 30);
+    assert!(
+        screen.contains("▸ design  group · 2 people: Priya Sharma, alex@"),
+        "{screen}"
+    );
+    app.handle_key(key(KeyCode::Tab));
+    assert_eq!(
+        form(&app).guests.emails(),
+        ["priya@example.com", "alex@example.com"]
+    );
+}
+
+#[test]
+fn editing_shows_guests_by_name() {
+    let mut fake = people_fake();
+    let mut app = started(&mut fake);
+    app.select_day(today());
+    while app.selected_row().is_some_and(|r| r.summary != "Review") {
+        press(&mut app, "j");
+    }
+    press(&mut app, "e");
+    drive(&mut app, &mut fake);
+    assert_eq!(
+        form(&app).guests.emails(),
+        ["priya@example.com", "sam.patel@example.com"]
+    );
+    let screen = render(&app, 100, 30);
+    assert!(screen.contains("Priya Sharma, Sam Patel, "), "{screen}");
+}
+
+#[test]
+fn free_time_with_people_by_name() {
+    let mut fake = people_fake();
+    let mut app = started(&mut fake);
+    press(&mut app, "f");
+    app.handle_key(key(KeyCode::Tab));
+    press(&mut app, "sam");
+    assert!(render(&app, 100, 30).contains("Sam Patel  sam.patel@example.com"));
+    enter(&mut app); // adds Sam; doesn't look up yet
+    assert!(user_jobs(&mut app).is_empty());
+    enter(&mut app); // now: check their calendar
+    let jobs = user_jobs(&mut app);
+    assert!(
+        matches!(&jobs[..], [Job::FreeBusy { ids, .. }] if ids == &["sam.patel@example.com".to_string()]),
+        "{jobs:?}"
+    );
+}

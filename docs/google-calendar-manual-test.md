@@ -158,6 +158,20 @@ and delete them afterwards.
 - [ ] Shrink the terminal to ~18 lines → `n` → Tab through the form: the
       focused field and the Save button always stay visible
 
+## Picking people by name
+
+- [ ] `n` → Guests → type the first letters of a colleague you meet often
+      → they are near the top with their name and "N events"; `Enter` adds
+      them (the form stays open) and they show by name
+- [ ] `↓` / `Tab` adds the next match; `Backspace` at the start removes the
+      last person; `Esc` closes the list, a second `Esc` cancels the form
+- [ ] Type the name of a colleague you never met (`firstname`) → the list
+      offers `firstname@<your domain>` marked "not met yet"
+- [ ] `settings.toml` with a `[groups]` line → typing the group's name adds
+      everyone in it; save → the web UI shows all of them as guests
+- [ ] `f` → `Tab` → a name → `Enter` adds them → `Enter` again checks their
+      calendar
+
 ## Free time with people, offline copy, settings
 
 - [ ] `f` → `Tab` → a colleague's email → `Enter` → "you + 1 person"; gaps

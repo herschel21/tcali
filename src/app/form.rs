@@ -74,7 +74,7 @@ pub struct FormState {
     /// it so the length stays the same.
     last_start: Option<NaiveDateTime>,
     /// Guest emails, as typed (comma or space separated).
-    pub guests: TextInput,
+    pub guests: PeopleInput,
     /// The guest list as loaded (to tell whether it changed).
     pub orig_guests: Vec<String>,
     /// Email the guests on save.
@@ -122,7 +122,7 @@ impl FormState {
             keep_start: NaiveTime::from_hms_opt(9, 0, 0).expect("time"),
             keep_end: NaiveTime::from_hms_opt(10, 0, 0).expect("time"),
             last_start: None,
-            guests: TextInput::default(),
+            guests: PeopleInput::default(),
             orig_guests: Vec::new(),
             notify: true,
             notify_touched: false,
@@ -150,7 +150,7 @@ impl FormState {
             FormField::Title => Some(&self.title),
             FormField::Start => Some(&self.start),
             FormField::End => Some(&self.end),
-            FormField::Guests => Some(&self.guests),
+            FormField::Guests => Some(&self.guests.text),
             FormField::Description => Some(&self.description),
             _ => None,
         }
@@ -161,7 +161,6 @@ impl FormState {
             FormField::Title => Some(&mut self.title),
             FormField::Start => Some(&mut self.start),
             FormField::End => Some(&mut self.end),
-            FormField::Guests => Some(&mut self.guests),
             FormField::Description => Some(&mut self.description),
             _ => None,
         }
@@ -170,7 +169,7 @@ impl FormState {
     /// Fill in an existing event's guests (an edit emails nobody unless
     /// the guest list changes, or the user asks).
     pub fn set_guests(&mut self, emails: Vec<String>) {
-        self.guests = TextInput::new(&emails.join(", "));
+        self.guests = PeopleInput::from_emails(&emails);
         self.orig_guests = emails;
         self.notify = false;
     }
@@ -182,12 +181,12 @@ impl FormState {
             v.sort();
             v
         };
-        norm(&split_guests(&self.guests.value)) != norm(&self.orig_guests)
+        norm(&self.guests.emails()) != norm(&self.orig_guests)
     }
 
     /// The "Email guests" switch applies (there are or were guests).
     pub fn notify_shown(&self) -> bool {
-        !split_guests(&self.guests.value).is_empty() || !self.orig_guests.is_empty()
+        !self.guests.emails().is_empty() || !self.orig_guests.is_empty()
     }
 
     /// After the guest list changed: new events email guests; an edit
@@ -397,7 +396,7 @@ impl FormState {
                     .into(),
             );
         }
-        let guests = split_guests(&self.guests.value);
+        let guests = self.guests.emails();
         if let Some(bad) = guests.iter().find(|g| !looks_like_email(g)) {
             return Err(format!("Guests: \"{bad}\" isn't an email address."));
         }
@@ -499,6 +498,13 @@ impl App {
         let Some(Modal::Form(f)) = &mut self.modal else {
             return;
         };
+        if f.focus == FormField::Guests {
+            match pick::pick_key(&self.people, &mut f.guests, key) {
+                pick::PickKey::Used => return,
+                pick::PickKey::Changed => return f.guests_edited(),
+                pick::PickKey::NotMine => {}
+            }
+        }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let act = match key.code {
             KeyCode::Esc => Act::Cancel,
@@ -550,10 +556,8 @@ impl App {
                 let focus = f.focus;
                 if let Some(input) = f.focused_input_mut() {
                     input.handle(key);
-                    match focus {
-                        FormField::Start => f.follow_start(),
-                        FormField::Guests => f.guests_edited(),
-                        _ => {}
+                    if focus == FormField::Start {
+                        f.follow_start();
                     }
                     Act::None
                 } else if matches!(f.focus, FormField::Calendar | FormField::Repeat)

@@ -382,7 +382,7 @@ fn editing_guests_keeps_quiet_unless_they_change() {
     let mut app = started(&mut fake);
     press(&mut app, "je");
     drive(&mut app, &mut fake);
-    assert_eq!(form(&app).guests.value, "sam@example.com");
+    assert_eq!(form(&app).guests.emails(), ["sam@example.com"]);
     assert!(!form(&app).notify);
     assert!(render(&app, 100, 30).contains("[ ] Email guests"));
     ctrl(&mut app, 's');

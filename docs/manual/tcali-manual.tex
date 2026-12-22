@@ -575,7 +575,7 @@ The rest of the form, in \key{Tab} order:
   Calendar & \key{←}/\key{→}: which of your calendars to save it in \\
   Repeat & \key{←}/\key{→}: does not repeat, daily, every weekday, weekly,
            monthly, annually \\
-  Guests & email addresses, separated by commas \\
+  Guests & type a name and pick from the list (section~\ref{sec:guests}) \\
   Email guests & appears when there are guests: send them Google's invitation \\
   Description & notes for the event \\
 \end{keys}
@@ -605,10 +605,42 @@ All-day & \typed{fri} \quad \typed{5 feb} \quad \typed{2026-02-05};
 \end{tabularx}
 \end{center}
 
-\subsection{Guests}
+\subsection{Guests}\label{sec:guests}
 
-Type guests' email addresses in \emph{Guests}, separated by commas. When
-there are guests, the \emph{Email guests} switch decides whether Google
+You add guests by name. In \emph{Guests}, type the start of someone's name
+or address, for example \typed{sa}, and a list of matching people opens
+under the field.
+
+\screen{guests}{Adding guests: Priya is already in; typing \texttt{sa}
+offers the people you meet whose name or address starts with it.}
+
+\begin{keys}
+  \key{↑} \key{↓} & choose in the list \\
+  \key{Tab} \enspace or \key{Enter} & add the highlighted person (the form is
+                                    not saved) \\
+  \key{Esc} & close the list (\key{Esc} again cancels the form) \\
+  \key{Backspace} & at the start of the field: remove the last person \\
+\end{keys}
+
+The list comes from three places:
+\begin{itemize}
+  \item \textbf{People on your events.} Everyone you have been in a meeting
+        with, in the events TCALI has loaded. People you meet often and
+        recently come first, and the list shows how many events you
+        share. It works offline too. Meeting rooms are left out.
+  \item \textbf{Your groups}, from the settings (section~\ref{sec:settings}):
+        choosing \typed{design} adds everyone in it.
+  \item \textbf{A guess for colleagues you haven't met yet.} Typing
+        \typed{ravi} offers \typed{ravi@yourcompany.com}, using the domain of
+        your own address. It is marked \shown{not met yet} and only added if
+        you choose it. TCALI never guesses on public mail domains such as
+        \texttt{gmail.com}.
+\end{itemize}
+
+Once added, people show by name. You can still type a full email address
+for anyone else: a comma or space after it adds it.
+
+When there are guests, the \emph{Email guests} switch decides whether Google
 emails them the invitation. It is on for a new event. When you edit an
 event, it turns on by itself only if you change the guest list; switch it
 on to tell guests about another change, such as a new time.
@@ -692,9 +724,10 @@ events marked as \emph{Free} in Google Calendar don't take up time.
 
 \subsubsection{Finding a time with other people}
 
-In the free-time list, press \key{Tab}, type your colleagues' email
-addresses, separated by commas, and press \key{Enter}. TCALI asks Google when
-they are busy, and keeps only the gaps that suit everyone.
+In the free-time list, press \key{Tab} and add your colleagues the same way
+as guests (section~\ref{sec:guests}): by name from the list, a group, or an
+email address. Then press \key{Enter} with the list closed. TCALI asks
+Google when they are busy, and keeps only the gaps that suit everyone.
 
 \screen{free_people}{Free time with a colleague: the gaps now leave out the
 times Sam is busy.}
@@ -750,8 +783,17 @@ remind_minutes = 5       # reminder lead time in minutes (0 = off)
 agenda_days = 14         # days the agenda (A) shows, 1 to 62
 start_in_agenda = false  # open in the agenda instead of the day view
 meet_by_default = false  # new events start with Google Meet ticked
+
+# Groups you can add by name, as guests or in free time
+[groups]
+design = "priya@example.com, sam@example.com, alex@example.com"
+leads  = "ana@example.com, ravi@example.com"
 \end{Verbatim}
 \end{shell}
+
+Under \texttt{[groups]}, each line is a group: its name, then the addresses
+in it, separated by commas. Put the groups at the end of the file: in this
+format, every line after \texttt{[groups]} is read as a group.
 
 Text after \texttt{\#} is a comment. Settings are read when TCALI starts.
 If a line can't be used, TCALI names it at the top of the screen (until you
@@ -913,6 +955,15 @@ Press \key{?} in TCALI for the same list.
   \key{Ctrl-U} & clear the field \\
   \key{Ctrl-S} \enspace \key{Enter} & save \\
   \key{Esc} & cancel \\
+\end{keys}
+
+\subsection*{Adding people (guests, free time)}
+\begin{keys}
+  type a name & open the list of matching people and groups \\
+  \key{↑} \key{↓} & choose \\
+  \key{Tab} \enspace \key{Enter} & add the highlighted one \\
+  \key{Esc} & close the list \\
+  \key{Backspace} & at the start: remove the last person \\
 \end{keys}
 
 \subsection*{Lists: search, free time, calendars}

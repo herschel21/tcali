@@ -20,6 +20,8 @@ impl App {
         if let Some(m) = s.meet_by_default {
             self.meet_by_default = m;
         }
+        self.groups = s.groups.clone();
+        self.rebuild_people();
     }
 
     /// Show the saved copy until the refresh brings fresh events.
@@ -35,6 +37,7 @@ impl App {
             .map(|(cal, e)| self.make_row(e, cal))
             .collect();
         self.rows = rows;
+        self.rebuild_people();
         self.cursor = 0;
         self.cached_at = Some(c.saved);
     }

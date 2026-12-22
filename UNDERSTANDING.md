@@ -29,6 +29,7 @@ src/
 ├── when.rs         # forgiving date/time entry for the form (pure)
 ├── settings.rs     # settings.toml (key = value subset of TOML) → Settings
 ├── cache.rs        # cache.json: last-loaded calendars + events (0600)
+├── people.rs       # People index: attendees ranked, groups, domain guess
 ├── links.rs        # meeting_link (call URL + provider), phone_entries,
 │                   #   other_links, extract_urls, plain_text (HTML descriptions)
 ├── system.rs       # open_url (http/https only), copy_to_clipboard
@@ -51,8 +52,9 @@ src/
 │   ├── search.rs   #   `/` search
 │   ├── free.rs     #   `f` free time, with people (freeBusy)
 │   ├── persist.rs  #   apply_settings, load_cache / take_cache
+│   ├── pick.rs     #   people fields: suggestions, pick_key, my_email
 │   ├── rows.rs     #   Row (an event as the list shows it), Phase
-│   └── input.rs    #   TextInput
+│   └── input.rs    #   TextInput, PeopleInput (chosen emails + typed text)
 ├── worker.rs       # single worker thread, catch_unwind → JobResult::Crashed
 ├── ui.rs           # ratatui drawing + pure view models (mini_cal_cells, …)
 └── bin/tcali-cli.rs
@@ -172,6 +174,19 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   `TextInput::select_all` on Start/End, and a selected `TextInput` is
   replaced by the next char (cleared by Backspace/Delete; any other key just
   deselects). `nudge` keeps the selection.
+- **People by name:** `FormState.guests` and `FreeState.with` are
+  `PeopleInput { chosen, text, pick, hidden }`; `emails()` = chosen + any
+  addresses typed in `text` (so pasting a list still works). `App.people`
+  (`people::People`) is rebuilt by `rebuild_people` after `merge`,
+  `populate_calendars`, `load_cache` and `apply_settings`: attendees of
+  loaded events (each event once; not self, resources or
+  `*calendar.google.com`), score = Σ 1/(1 + |days from today|/30), plus
+  `[groups]` from settings and a guess on `work_domain(my_email)` (none for
+  public mail domains). `pick::pick_key` runs first for a focused people
+  field: with suggestions showing, ↑/↓/Tab/Enter/Esc belong to the list;
+  `NotMine` falls through to the form / free-time keys. UI:
+  `draw_people_input` (names in accent, then the typed text) and
+  `draw_suggestions` (a box under the field, above it if no room).
 - **Form layout:** `ui::form_layout` — 19 rows; when the terminal is short
   the error line and buttons stay pinned at the bottom and the 16 field
   rows scroll to keep `focus_rows(focus)` visible (`▲ more` / `▼ more` in
@@ -285,30 +300,14 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
 - Your own free time uses loaded events of shown calendars you own (not
   freeBusy); other people go through freeBusy.
 
-## Planned: pick people by name (agreed 2026-12-22, postponed)
+## Later: pick people from the organization directory
 
-Typing full emails into Guests / the free-time "With" field is the pain.
-Plan: type part of a name, choose from a list under the field (`↑`/`↓`,
-`Tab`/`Enter` adds); the field shows names, emails stay behind them; a full
-email still works. Same picker in the event form and in free time.
-
-Sources, cheapest first:
-1. **People from your calendar** (no setup): every attendee / organizer of
-   loaded and cached events (`Attendee.email` + `display_name` already
-   parsed), ranked by how often and how recently you met them; works
-   offline. Skip `resource` attendees and yourself.
-2. **Your domain** (no setup): a bare name like `ravi` offers
-   `ravi@<your domain>`, from your own address. Offered, never added
-   silently.
-3. **Named groups** in `settings.toml`, e.g. `[groups]` /
-   `design = "a@x, b@x"`: typing `design` adds them all (the settings
-   parser needs `[section]` support).
-4. **Organization directory** (optional, later): People API
-   `searchDirectoryPeople` / contacts. Needs the People API enabled, an
-   extra scope (`directory.readonly` / `contacts.readonly`) and a fresh
-   sign-in for everyone, so it would be opt-in.
-
-Recommended: 1–3 first; 4 only if people ask for it.
+Picking people by name (calendar attendees, groups, domain guess) is done
+(see Architecture). Not done, opt-in if people ask: Google's People API
+(`searchDirectoryPeople`, contacts / "other contacts"), to find colleagues
+you have never met. It needs the People API enabled, an extra scope
+(`directory.readonly` / `contacts.readonly`) and a fresh sign-in for
+everyone.
 
 ## Conventions
 

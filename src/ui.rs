@@ -24,11 +24,12 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
 
 use crate::app::{
     App, ConfirmState, DetailsState, FREE_DAYS, Focus, FormField, FormState, FreeState, Modal,
-    Phase, Scope, ScopeAction, ScopeState, SearchState, TextInput,
+    PeopleInput, Phase, Scope, ScopeAction, ScopeState, SearchState, TextInput,
 };
 use crate::auth::AuthState;
 use crate::links;
 use crate::model::{self, day_header_text, month_name};
+use crate::people::Suggestion;
 
 // -- theme ("tcali") -----------------------------------------------------------
 
@@ -289,10 +290,17 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("Ctrl-U", "clear"),
             ("Esc", "close"),
         ],
+        (Some(Modal::Free(st)), _) if st.typing && !app.suggestions(&st.with).is_empty() => {
+            vec![
+                ("↑/↓", "choose"),
+                ("Tab/Enter", "add"),
+                ("Esc", "close list"),
+            ]
+        }
         (Some(Modal::Free(st)), _) if st.typing => vec![
             ("Enter", "check their calendars"),
             ("Tab", "back to the list"),
-            (",", "between emails"),
+            ("type", "names or emails"),
         ],
         (Some(Modal::Free(_)), _) => vec![
             ("j/k", "choose"),
@@ -307,6 +315,16 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         (Some(Modal::Calendars(_)), _) => {
             vec![("j/k", "move"), ("Space", "show / hide"), ("Esc", "close")]
         }
+        (Some(Modal::Form(f)), _)
+            if f.focus == FormField::Guests && !app.suggestions(&f.guests).is_empty() =>
+        {
+            vec![
+                ("↑/↓", "choose"),
+                ("Tab/Enter", "add"),
+                ("Esc", "close list"),
+                ("Ctrl-S", "save"),
+            ]
+        }
         (Some(Modal::Form(f)), _) => {
             let mut v = vec![("Tab", "next field")];
             if matches!(f.focus, FormField::Start | FormField::End) {
@@ -320,7 +338,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 FormField::Calendar => v.push(("←/→", "calendar")),
                 FormField::Repeat => v.push(("←/→", "repeat")),
                 FormField::Notify => v.push(("Space", "email guests")),
-                FormField::Guests => v.push((",", "between emails")),
+                FormField::Guests => v.push(("type", "a name or email")),
                 _ => {}
             }
             v.extend([
@@ -1001,10 +1019,11 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
             rows[12],
         );
     }
-    cursor = cursor.or(draw_input(
+    cursor = cursor.or(draw_people_input(
         frame,
+        app,
         &f.guests,
-        "sam@example.com, ana@example.com",
+        "type a name or an email",
         f.focus == FormField::Guests,
         rows[13],
     ));
@@ -1030,9 +1049,130 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
         .alignment(Alignment::Right),
         rows[18],
     );
+    if f.focus == FormField::Guests && rows[13].height > 0 {
+        draw_suggestions(frame, app, &f.guests, rows[13], area);
+    }
     if let Some(pos) = cursor {
         frame.set_cursor_position(pos);
     }
+}
+
+/// Draw a people field: the people chosen, by name, then what is being
+/// typed. Returns the cursor cell if focused.
+fn draw_people_input(
+    frame: &mut Frame,
+    app: &App,
+    input: &PeopleInput,
+    placeholder: &str,
+    focused: bool,
+    area: Rect,
+) -> Option<(u16, u16)> {
+    if input.chosen.is_empty() {
+        return draw_input(frame, &input.text, placeholder, focused, area);
+    }
+    let bg = if focused { INPUT_FOCUS_BG } else { INPUT_BG };
+    // Every char with its style; people in the accent colour.
+    let mut cells: Vec<(char, Style)> = Vec::new();
+    for email in &input.chosen {
+        let name = app.person_label(email);
+        cells.extend(name.chars().map(|c| (c, bold().fg(ACCENT))));
+        cells.extend(", ".chars().map(|c| (c, Style::new().fg(DIM))));
+    }
+    let typed_at = cells.len();
+    cells.extend(input.text.value.chars().map(|c| (c, Style::new().fg(FG))));
+    let cursor = typed_at + input.text.cursor;
+    // Scroll so the cursor stays in view.
+    let width = area.width.saturating_sub(2) as usize;
+    let start = cursor.saturating_sub(width.saturating_sub(1));
+    let mut spans = vec![Span::raw(" ")];
+    for (c, style) in cells.iter().skip(start).take(width) {
+        match spans.last_mut() {
+            Some(last) if last.style == *style => last.content.to_mut().push(*c),
+            _ => spans.push(Span::styled(c.to_string(), *style)),
+        }
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(Style::new().bg(bg)),
+        area,
+    );
+    focused.then(|| (area.x + 1 + (cursor - start) as u16, area.y))
+}
+
+/// The people matching what is typed in a people field, in a box under it
+/// (above it when there is no room below).
+fn draw_suggestions(frame: &mut Frame, app: &App, input: &PeopleInput, field: Rect, screen: Rect) {
+    let found = app.suggestions(input);
+    if found.is_empty() {
+        return;
+    }
+    let height = found.len() as u16 + 2;
+    let below = field.y + 1;
+    let y = if below + height <= screen.y + screen.height {
+        below
+    } else {
+        field.y.saturating_sub(height)
+    };
+    let rect = Rect {
+        x: field.x,
+        y,
+        width: field.width,
+        height,
+    };
+    frame.render_widget(Clear, rect);
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .style(Style::new().bg(PANEL).fg(FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let pick = input.pick.min(found.len() - 1);
+    let lines: Vec<Line> = found
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let (main, detail) = match s {
+                Suggestion::Person(p) => {
+                    let times = if p.meetings == 1 {
+                        "1 event".to_string()
+                    } else {
+                        format!("{} events", p.meetings)
+                    };
+                    match &p.name {
+                        Some(name) => (name.clone(), format!("{}  · {times}", p.email)),
+                        None => (p.email.clone(), format!("· {times}")),
+                    }
+                }
+                Suggestion::Group { name, emails } => {
+                    let who: Vec<String> = emails.iter().map(|e| app.person_label(e)).collect();
+                    (
+                        name.clone(),
+                        format!("group · {} people: {}", emails.len(), who.join(", ")),
+                    )
+                }
+                Suggestion::Guess { email } => (email.clone(), "not met yet · your domain".into()),
+            };
+            let (marker, main_style, detail_style) = if i == pick {
+                (
+                    "▸ ",
+                    bold().fg(BG).bg(ACCENT),
+                    Style::new().fg(BG).bg(ACCENT),
+                )
+            } else {
+                ("  ", bold().fg(FG), Style::new().fg(DIM))
+            };
+            Line::from(vec![
+                Span::styled(marker, main_style),
+                Span::styled(main, main_style),
+                Span::styled(format!("  {detail}"), detail_style),
+            ])
+            .style(if i == pick {
+                Style::new().bg(ACCENT)
+            } else {
+                Style::new()
+            })
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 /// Examples of what the start and end fields accept.
@@ -1136,11 +1276,11 @@ fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
         with_label,
     );
     let hint = if st.typing {
-        "emails, then Enter"
+        "names or emails, then Enter"
     } else {
         "Tab: add people to find a time with"
     };
-    if let Some(pos) = draw_input(frame, &st.with, hint, st.typing, with_input) {
+    if let Some(pos) = draw_people_input(frame, app, &st.with, hint, st.typing, with_input) {
         frame.set_cursor_position(pos);
     }
     let mins = st.minutes();
@@ -1235,6 +1375,9 @@ fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
         0
     };
     frame.render_widget(Paragraph::new(lines).scroll((offset as u16, 0)), list);
+    if st.typing {
+        draw_suggestions(frame, app, &st.with, with_input, area);
+    }
 }
 
 /// "Which occurrences?" for a repeating event.
@@ -1628,7 +1771,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("a", "quick add: \"Lunch with Sam tomorrow 1pm\""),
             ("/", "search titles, places, notes and guests"),
             ("f", "free time: gaps in your working hours to book"),
-            ("f, Tab", "…with people: their emails, Enter checks"),
+            ("f, Tab", "…with people: names or emails, Enter checks"),
             ("c", "calendars: show / hide each one"),
             ("r", "refresh now (also automatic every 5 minutes)"),
             ("q  Ctrl-C", "quit"),
@@ -1661,7 +1804,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("[ / ]", "move the time 15 min (all-day: 1 day)"),
             ("Start", "14:30 · 2pm · tomorrow 9am · fri · 5 feb"),
             ("End", "15:00 · +1h · +30m (all-day: +3d)"),
-            ("Guests", "emails, separated by commas"),
+            ("Guests", "type a name: ↑/↓ choose, Tab adds"),
             ("Enter  Ctrl-S", "save · Esc cancels"),
             ("Ctrl-U", "clear the field"),
         ],

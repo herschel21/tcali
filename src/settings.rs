@@ -11,11 +11,15 @@
 //! start_in_agenda = false
 //! # New events get a Google Meet link unless you untick it.
 //! meet_by_default = false
+//!
+//! # Groups you can add by name, in the guest list and in free time.
+//! [groups]
+//! design = "priya@example.com, sam@example.com"
 //! ```
 //!
-//! The format is a small subset of TOML (no tables, no arrays), so the file
-//! stays valid TOML. Every setting is optional; unknown keys and bad values
-//! are reported and otherwise ignored.
+//! The format is a small subset of TOML (plain values and one `[groups]`
+//! table), so the file stays valid TOML. Every setting is optional; unknown
+//! keys and bad values are reported and otherwise ignored.
 
 use std::path::Path;
 
@@ -27,6 +31,8 @@ pub struct Settings {
     pub agenda_days: Option<i64>,
     pub start_in_agenda: Option<bool>,
     pub meet_by_default: Option<bool>,
+    /// `[groups]`: name → the addresses in it, in file order.
+    pub groups: Vec<(String, Vec<String>)>,
 }
 
 /// Longest agenda allowed (it loads every month it touches).
@@ -46,9 +52,22 @@ pub fn load(path: &Path) -> (Settings, Vec<String>) {
 pub fn parse(text: &str) -> (Settings, Vec<String>) {
     let mut s = Settings::default();
     let mut problems = Vec::new();
+    // Inside `[groups]` (TOML: every key after it belongs to it).
+    let mut in_groups = false;
     for (n, raw) in text.lines().enumerate() {
         let line = strip_comment(raw).trim();
         if line.is_empty() {
+            continue;
+        }
+        if let Some(section) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            in_groups = section.trim() == "groups";
+            if !in_groups {
+                problems.push(format!(
+                    "line {}: unknown section [{}]",
+                    n + 1,
+                    section.trim()
+                ));
+            }
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
@@ -56,6 +75,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             continue;
         };
         let (key, value) = (key.trim(), unquote(value.trim()));
+        if in_groups {
+            match parse_group(value) {
+                Ok(emails) => s.groups.push((unquote(key).to_string(), emails)),
+                Err(why) => problems.push(format!("line {}: group \"{key}\": {why}", n + 1)),
+            }
+            continue;
+        }
         let bad = |what: &str| format!("line {}: {key} should be {what}", n + 1);
         let result = match key {
             "work_hours" => crate::app::parse_work_hours(value)
@@ -86,6 +112,18 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
     (s, problems)
+}
+
+/// A group's addresses: commas between them, at least one, all valid.
+fn parse_group(value: &str) -> Result<Vec<String>, String> {
+    let emails = crate::model::split_guests(value);
+    if let Some(bad) = emails.iter().find(|e| !crate::model::looks_like_email(e)) {
+        return Err(format!("\"{bad}\" isn't an email address"));
+    }
+    if emails.is_empty() {
+        return Err("no email addresses".into());
+    }
+    Ok(emails)
 }
 
 /// Drop a `#` comment (outside quotes).
@@ -138,6 +176,7 @@ mod tests {
                 agenda_days: Some(7),
                 start_in_agenda: Some(true),
                 meet_by_default: Some(false),
+                groups: vec![],
             }
         );
     }
@@ -173,5 +212,40 @@ mod tests {
         let (s, problems) = load(Path::new("/nonexistent/tcali/settings.toml"));
         assert_eq!(s, Settings::default());
         assert!(problems.is_empty());
+    }
+
+    #[test]
+    fn groups() {
+        let (s, problems) = parse(
+            "agenda_days = 7\n\
+             [groups]\n\
+             design = \"priya@example.com, sam@example.com\"\n\
+             \"on call\" = \"ana@example.com\"   # quoted name\n\
+             leads = \"ana@example.com, bob\"\n\
+             empty = \"\"\n\
+             [colours]\n",
+        );
+        assert_eq!(s.agenda_days, Some(7));
+        assert_eq!(
+            s.groups,
+            vec![
+                (
+                    "design".to_string(),
+                    vec![
+                        "priya@example.com".to_string(),
+                        "sam@example.com".to_string()
+                    ]
+                ),
+                ("on call".to_string(), vec!["ana@example.com".to_string()]),
+            ]
+        );
+        assert_eq!(
+            problems,
+            [
+                "line 5: group \"leads\": \"bob\" isn't an email address",
+                "line 6: group \"empty\": no email addresses",
+                "line 7: unknown section [colours]",
+            ]
+        );
     }
 }

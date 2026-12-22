@@ -88,3 +88,91 @@ impl TextInput {
         true
     }
 }
+
+/// A list of people: those already chosen (addresses, shown by name), then
+/// what is being typed. The app shows matching people under it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PeopleInput {
+    /// Chosen addresses, in order.
+    pub chosen: Vec<String>,
+    /// What is being typed: part of a name, or addresses.
+    pub text: TextInput,
+    /// The highlighted suggestion.
+    pub pick: usize,
+    /// Esc hid the suggestions; typing shows them again.
+    pub hidden: bool,
+}
+
+impl PeopleInput {
+    pub fn from_emails(emails: &[String]) -> Self {
+        PeopleInput {
+            chosen: emails.to_vec(),
+            ..Default::default()
+        }
+    }
+
+    /// Everyone in the field: those chosen, then any addresses typed, each
+    /// once.
+    pub fn emails(&self) -> Vec<String> {
+        let mut out = self.chosen.clone();
+        for e in split_guests(&self.text.value) {
+            if !out.iter().any(|o| o.eq_ignore_ascii_case(&e)) {
+                out.push(e);
+            }
+        }
+        out
+    }
+
+    /// What to suggest people for: the text after the last comma.
+    pub fn query(&self) -> &str {
+        self.text
+            .value
+            .rsplit([',', ';'])
+            .next()
+            .unwrap_or("")
+            .trim()
+    }
+
+    /// Choose `emails` in place of the query (text typed before it stays).
+    pub fn choose(&mut self, emails: Vec<String>) {
+        let before = match self.text.value.rfind([',', ';']) {
+            Some(i) => format!("{}, ", self.text.value[..i].trim_end()),
+            None => String::new(),
+        };
+        self.text = TextInput::new(&before);
+        for e in emails {
+            if !self.chosen.iter().any(|c| c.eq_ignore_ascii_case(&e)) {
+                self.chosen.push(e);
+            }
+        }
+        self.pick = 0;
+        self.hidden = false;
+    }
+
+    /// A key typed in the field; false for keys it doesn't use (Tab, Enter,
+    /// arrows up and down…).
+    pub fn handle(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            // Backspace at the start removes the last person, whole.
+            KeyCode::Backspace if self.text.value.is_empty() && !self.chosen.is_empty() => {
+                self.chosen.pop();
+            }
+            KeyCode::Char('u') if ctrl && self.text.value.is_empty() => self.chosen.clear(),
+            // A comma or space after a full address makes it a person.
+            KeyCode::Char(',' | ';' | ' ') if !ctrl && looks_like_email(self.query()) => {
+                let email = self.query().to_string();
+                self.choose(vec![email]);
+            }
+            KeyCode::Char(' ') if self.text.value.trim().is_empty() => {}
+            _ => {
+                if !self.text.handle(key) {
+                    return false;
+                }
+            }
+        }
+        self.pick = 0;
+        self.hidden = false;
+        true
+    }
+}

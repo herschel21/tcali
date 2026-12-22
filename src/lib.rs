@@ -10,6 +10,7 @@
 //! * [`system`]   – open a URL, copy to the clipboard
 //! * [`settings`] – settings.toml
 //! * [`cache`]    – the saved copy of the last-loaded events
+//! * [`people`]   – who you can add by name (your events' guests, groups)
 
 pub mod app;
 pub mod auth;
@@ -17,6 +18,7 @@ pub mod cache;
 pub mod calendar;
 pub mod links;
 pub mod model;
+pub mod people;
 pub mod settings;
 pub mod system;
 pub mod ui;

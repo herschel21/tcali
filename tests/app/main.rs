@@ -26,6 +26,7 @@ mod calendars;
 mod form;
 mod meetings;
 mod people_settings_cache;
+mod pick_people;
 mod quick_add;
 mod search_series;
 mod status;

@@ -14,6 +14,7 @@ mod jobs;
 mod keys;
 mod loading;
 mod persist;
+mod pick;
 mod results;
 mod rows;
 mod search;
@@ -21,7 +22,7 @@ mod series;
 
 pub use form::{CalendarChoice, FormField, FormState, NUDGE_MINS};
 pub use free::{FreeState, Slot, parse_work_hours};
-pub use input::TextInput;
+pub use input::{PeopleInput, TextInput};
 pub use jobs::{Job, JobResult, execute, series_payload};
 pub use rows::{Phase, Row};
 pub use search::SearchState;
@@ -200,6 +201,10 @@ pub struct App {
     status_kind: StatusKind,
     status_at: NaiveDateTime,
     rows: Vec<Row>,
+    /// Who can be picked by name in people fields.
+    pub people: crate::people::People,
+    /// Groups from settings.toml.
+    groups: Vec<(String, Vec<String>)>,
     /// The user's calendars: primary first, then own, then the rest.
     /// Empty until the calendar list loads.
     calendars: Vec<CalendarInfo>,
@@ -265,6 +270,8 @@ impl App {
             status_kind: StatusKind::Info,
             status_at: today.and_hms_opt(0, 0, 0).expect("midnight"),
             rows: Vec::new(),
+            people: Default::default(),
+            groups: Vec::new(),
             calendars: Vec::new(),
             calendars_loading: false,
             cal_prefs: BTreeMap::new(),
