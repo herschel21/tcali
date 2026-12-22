@@ -101,6 +101,15 @@ pub struct PeopleInput {
     pub pick: usize,
     /// Esc hid the suggestions; typing shows them again.
     pub hidden: bool,
+    /// A chosen person highlighted with ←, to remove with Backspace.
+    pub sel: Option<usize>,
+    /// Ctrl-G: the name to save everyone in the field under, as a group.
+    pub naming: Option<TextInput>,
+}
+
+/// Can `c` be part of a group's name (a settings.toml key)?
+pub fn group_name_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '-' || c == '_'
 }
 
 impl PeopleInput {
@@ -149,10 +158,47 @@ impl PeopleInput {
         self.hidden = false;
     }
 
+    /// The addresses in the field (what typed text isn't one is left out).
+    pub fn valid_emails(&self) -> Vec<String> {
+        self.emails()
+            .into_iter()
+            .filter(|e| looks_like_email(e))
+            .collect()
+    }
+
+    /// ←/→ over the chosen people, and Backspace / Delete on the one
+    /// highlighted. `None`: not such a key, or nobody highlighted.
+    fn handle_sel(&mut self, key: KeyEvent) -> Option<()> {
+        let n = self.chosen.len();
+        match (key.code, self.sel) {
+            (KeyCode::Left, None) if n > 0 && self.text.cursor == 0 => self.sel = Some(n - 1),
+            (KeyCode::Left, Some(i)) => self.sel = Some(i.saturating_sub(1)),
+            (KeyCode::Right, Some(i)) => self.sel = (i + 1 < n).then_some(i + 1),
+            (KeyCode::Backspace, Some(i)) => {
+                self.chosen.remove(i);
+                self.sel = (!self.chosen.is_empty()).then(|| i.saturating_sub(1));
+            }
+            (KeyCode::Delete, Some(i)) => {
+                self.chosen.remove(i);
+                self.sel = (i < self.chosen.len()).then_some(i);
+            }
+            (KeyCode::Esc, Some(_)) => self.sel = None,
+            _ => return None,
+        }
+        Some(())
+    }
+
     /// A key typed in the field; false for keys it doesn't use (Tab, Enter,
     /// arrows up and down…).
     pub fn handle(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if self.handle_sel(key).is_some() {
+            return true;
+        }
+        // Any other key goes back to typing.
+        if self.sel.take().is_some() && matches!(key.code, KeyCode::Left | KeyCode::Right) {
+            return true;
+        }
         match key.code {
             // Backspace at the start removes the last person, whole.
             KeyCode::Backspace if self.text.value.is_empty() && !self.chosen.is_empty() => {

@@ -167,11 +167,13 @@ A new event for today starts at the next half hour. `[` and `]` move a time by 1
 
 In *Guests* (or in free time, after `Tab`), start typing a name. A list of matching people opens:
 
-- **People from your events**, most-met first.
-- **Your groups** from the settings: `design` adds everyone in it.
+- **People from your events** over the past year, most-met first.
+- **Your groups**: `design` adds everyone in it.
 - **A guess for a colleague you haven't met yet:** `ravi` offers `ravi@yourcompany.com`. TCALI never guesses on public addresses like gmail.com.
 
-`↑`/`↓` choose, `Tab` or `Enter` adds, `Esc` closes the list, and `Backspace` removes the last person. A full email address works too.
+`↑`/`↓` choose, `Tab` or `Enter` adds, `Esc` closes the list. A full email address works too.
+
+To take someone off, press `←` to highlight them (again to go further back) and `Backspace`. To make the people in the field a group, press `Ctrl-G` and type a name. Next time, typing that name adds them all.
 
 </details>
 
@@ -191,7 +193,7 @@ meet_by_default = false  # tick "Google Meet" on new events
 design = "priya@example.com, sam@example.com, alex@example.com"
 ```
 
-If a line has a mistake, TCALI tells you at the top of the screen and uses the rest.
+If a line has a mistake, TCALI tells you at the top of the screen and uses the rest. Groups you save with `Ctrl-G` are added to this file for you.
 
 ## Your privacy
 
@@ -201,7 +203,7 @@ TCALI connects only to Google, and everything it keeps stays in its folder on yo
 |---|---|
 | `credentials.json` | the sign-in key you made. It identifies the app, not you. |
 | `token.json` | your sign-in. **Never share this file.** |
-| `cache.json` | a saved copy of your events, so TCALI opens instantly and works offline |
+| `cache.json` | a saved copy of your events (and the past year's guest lists, for picking people by name), so TCALI opens instantly and works offline |
 | `calendars.json`, `settings.toml` | your choices |
 
 Only your user account can read your sign-in and saved events. To withdraw access at any time, remove TCALI at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and delete `token.json`.

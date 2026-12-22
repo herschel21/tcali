@@ -22,6 +22,9 @@ pub struct Cache {
     pub calendars: Vec<CalendarInfo>,
     /// `(calendar id, event)`.
     pub events: Vec<(String, Event)>,
+    /// A year of guest lists, for picking people by name.
+    #[serde(default)]
+    pub people: crate::people::History,
 }
 
 /// The saved copy, if there is a readable one of this version.
@@ -57,6 +60,7 @@ mod tests {
                 summary: "Me".into(),
                 ..Default::default()
             }],
+            people: Default::default(),
             events: vec![(
                 "primary".into(),
                 Event {

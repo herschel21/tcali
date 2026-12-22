@@ -1,10 +1,12 @@
-//! Who you can add to an event by name: the people on your events, groups
+//! Who you can add to an event by name: the people on your events (those
+//! loaded, and a year of guest lists fetched in the background), groups
 //! from `settings.toml`, and a guess at a colleague's address on your own
-//! domain. Pure: built from events TCALI already has, nothing is fetched.
+//! domain. Pure: the fetching is a job like any other.
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate};
+use serde::{Deserialize, Serialize};
 
 use crate::model::{Event, event_day, looks_like_email};
 
@@ -29,6 +31,68 @@ const PUBLIC_DOMAINS: &[&str] = &[
     "yandex.com",
     "zoho.com",
 ];
+
+/// How far back, and ahead, the guest history reaches.
+pub const HISTORY_DAYS_BACK: i64 = 365;
+pub const HISTORY_DAYS_AHEAD: i64 = 90;
+
+/// The dates `[from, to)` to fetch guest history for.
+pub fn history_window(today: NaiveDate) -> (NaiveDate, NaiveDate) {
+    (
+        today - Duration::days(HISTORY_DAYS_BACK),
+        today + Duration::days(HISTORY_DAYS_AHEAD),
+    )
+}
+
+/// A guest on one of your events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Guest {
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// One of your events, as far as people go: when, and who else was there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Meeting {
+    pub id: String,
+    pub day: NaiveDate,
+    pub guests: Vec<Guest>,
+}
+
+impl Meeting {
+    /// The other people on `ev` (not you, rooms or calendars); `None` if
+    /// there are none.
+    pub fn of(ev: &Event, today: NaiveDate) -> Option<Meeting> {
+        let guests: Vec<Guest> = ev
+            .attendees
+            .iter()
+            .filter(|a| !a.is_self && !a.resource && is_person(&a.email))
+            .map(|a| Guest {
+                email: a.email.clone(),
+                name: a
+                    .display_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty() && !n.contains('@'))
+                    .map(str::to_string),
+            })
+            .collect();
+        (!guests.is_empty()).then(|| Meeting {
+            id: ev.id.clone(),
+            day: event_day(ev, today),
+            guests,
+        })
+    }
+}
+
+/// The guest lists of a year of your events, kept in the saved copy.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct History {
+    /// The day it was last fetched.
+    pub fetched: Option<NaiveDate>,
+    pub meetings: Vec<Meeting>,
+}
 
 /// Someone from your events.
 #[derive(Debug, Clone, PartialEq)]
@@ -94,11 +158,11 @@ pub fn work_domain(me: &str) -> Option<String> {
 }
 
 impl People {
-    /// Build the list from your events. People you meet often and recently
-    /// come first: each shared event counts, less the further it is from
-    /// `today` (half as much a month away).
+    /// Build the list from your meetings (each event once). People you meet
+    /// often and recently come first: each shared event counts, less the
+    /// further it is from `today` (half as much a month away).
     pub fn build<'a>(
-        events: impl IntoIterator<Item = &'a Event>,
+        meetings: impl IntoIterator<Item = &'a Meeting>,
         me: Option<String>,
         groups: Vec<(String, Vec<String>)>,
         today: NaiveDate,
@@ -112,23 +176,18 @@ impl People {
             score: f64,
         }
         let mut by_email: HashMap<String, Acc> = HashMap::new();
-        for ev in events {
-            let day = event_day(ev, today);
+        for m in meetings {
+            let day = m.day;
             let away = (day - today).num_days().unsigned_abs() as f64;
             let weight = 1.0 / (1.0 + away / 30.0);
-            for a in &ev.attendees {
-                let key = a.email.to_ascii_lowercase();
-                if a.is_self || a.resource || !is_person(&a.email) || me_lc.as_ref() == Some(&key) {
+            for g in &m.guests {
+                let key = g.email.to_ascii_lowercase();
+                if me_lc.as_ref() == Some(&key) {
                     continue;
                 }
-                let name = a
-                    .display_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|n| !n.is_empty() && !n.contains('@'))
-                    .map(str::to_string);
+                let name = g.name.clone();
                 let acc = by_email.entry(key).or_insert_with(|| Acc {
-                    email: a.email.clone(),
+                    email: g.email.clone(),
                     name: None,
                     meetings: 0,
                     nearest: day,
@@ -270,6 +329,19 @@ mod tests {
         }
     }
 
+    fn build(
+        events: &[Event],
+        me: Option<String>,
+        groups: Vec<(String, Vec<String>)>,
+        today: NaiveDate,
+    ) -> People {
+        let meetings: Vec<Meeting> = events
+            .iter()
+            .filter_map(|e| Meeting::of(e, today))
+            .collect();
+        People::build(&meetings, me, groups, today)
+    }
+
     fn emails(s: &[Suggestion]) -> Vec<String> {
         s.iter().flat_map(|s| s.emails()).collect()
     }
@@ -289,7 +361,7 @@ mod tests {
         let mut me_self = meeting(3, &[("me@co.com", None)]);
         me_self.attendees[0].is_self = true;
         events.push(me_self);
-        let p = People::build(&events, Some("me@co.com".into()), vec![], day(3));
+        let p = build(&events, Some("me@co.com".into()), vec![], day(3));
         let order: Vec<&str> = p.people.iter().map(|p| p.email.as_str()).collect();
         assert_eq!(order, ["sam@co.com", "sarah@co.com", "sally@co.com"]);
         assert_eq!(p.people[0].meetings, 2);
@@ -313,7 +385,7 @@ mod tests {
             "Design".to_string(),
             vec!["priya@co.com".to_string(), "alex@co.com".to_string()],
         )];
-        let p = People::build(&events, Some("me@co.com".into()), groups, day(3));
+        let p = build(&events, Some("me@co.com".into()), groups, day(3));
         // A word of the name, of the address, or the start of the address.
         assert_eq!(
             emails(&p.suggest("pat", &[])),

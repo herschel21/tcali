@@ -37,6 +37,7 @@ impl App {
             .map(|(cal, e)| self.make_row(e, cal))
             .collect();
         self.rows = rows;
+        self.history = c.people;
         self.rebuild_people();
         self.cursor = 0;
         self.cached_at = Some(c.saved);
@@ -56,6 +57,7 @@ impl App {
                 .iter()
                 .map(|r| (r.calendar.clone(), r.event.clone()))
                 .collect(),
+            people: self.history.clone(),
         })
     }
 }

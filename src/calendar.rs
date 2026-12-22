@@ -76,6 +76,16 @@ pub trait CalendarBackend {
     /// "Delete this and following": end series `series_id` just before the
     /// occurrence originally at `from` (or delete it all, from its first).
     fn end_series(&mut self, cal: &str, series_id: &str, from: &EventTime) -> Result<(), ApiError>;
+    /// Events in `[from, to)` with only what [`crate::people`] needs: id,
+    /// time and guests (a year of them, so as little as possible).
+    fn list_guests(
+        &mut self,
+        cal: &str,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<Event>, ApiError> {
+        self.list_range(cal, from, to)
+    }
     /// When are these people (emails) or calendars busy in `[from, to)`?
     fn free_busy(
         &mut self,
@@ -495,6 +505,34 @@ impl CalendarBackend for GoogleCalendar {
                 ("maxResults", "2500"),
                 ("singleEvents", "true"),
                 ("orderBy", "startTime"),
+            ],
+            20,
+        )?;
+        Ok(items
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect())
+    }
+
+    fn list_guests(
+        &mut self,
+        cal: &str,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<Vec<Event>, ApiError> {
+        let (time_min, time_max) = (from.to_rfc3339(), to.to_rfc3339());
+        let url = self.events_url(cal);
+        let items = self.list_all(
+            &url,
+            &[
+                ("timeMin", time_min.as_str()),
+                ("timeMax", time_max.as_str()),
+                ("maxResults", "2500"),
+                ("singleEvents", "true"),
+                (
+                    "fields",
+                    "nextPageToken,items(id,start,end,attendees(email,displayName,self,resource))",
+                ),
             ],
             20,
         )?;

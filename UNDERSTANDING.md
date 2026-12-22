@@ -183,18 +183,37 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   replaced by the next char (cleared by Backspace/Delete; any other key just
   deselects). `nudge` keeps the selection.
 - **People by name:** `FormState.guests` and `FreeState.with` are
-  `PeopleInput { chosen, text, pick, hidden }`; `emails()` = chosen + any
-  addresses typed in `text` (so pasting a list still works). `App.people`
-  (`people::People`) is rebuilt by `rebuild_people` after `merge`,
-  `populate_calendars`, `load_cache` and `apply_settings`: attendees of
-  loaded events (each event once; not self, resources or
-  `*calendar.google.com`), score = Σ 1/(1 + |days from today|/30), plus
-  `[groups]` from settings and a guess on `work_domain(my_email)` (none for
-  public mail domains). `pick::pick_key` runs first for a focused people
-  field: with suggestions showing, ↑/↓/Tab/Enter/Esc belong to the list;
-  `NotMine` falls through to the form / free-time keys. UI:
-  `draw_people_input` (names in accent, then the typed text) and
-  `draw_suggestions` (a box under the field, above it if no room).
+  `PeopleInput { chosen, text, pick, hidden, sel, naming }`; `emails()` =
+  chosen + any addresses typed in `text` (so pasting a list still works).
+  `App.people` (`people::People`) is rebuilt by `rebuild_people` after
+  `merge`, `populate_calendars`, `load_cache`, `apply_settings`, a saved
+  group and the history arriving. It is built from `people::Meeting`s
+  (id, day, guests: not self, resources or `*calendar.google.com`): the
+  loaded rows, then `App.history` (each event id once); score =
+  Σ 1/(1 + |days from today|/30); plus `[groups]` and a guess on
+  `work_domain(my_email)` (none for public mail domains).
+- **Guest history:** `load_people_history` (end of `loads_finished`, once a
+  day, not after a failed load) queues `Job::LoadPeople` for your own
+  calendars over `history_window(today)` (−365 d … +90 d). It goes straight
+  into the outbox, **not** counted in `in_flight` (so `busy()` and the
+  status line ignore it; `apply` doesn't decrement for `PeopleLoaded`).
+  The backend's `list_guests` asks Google with
+  `fields=nextPageToken,items(id,start,end,attendees(…))`. The result is
+  `people::History { fetched, meetings }`, stored in `cache.json`
+  (`Cache.people`, `#[serde(default)]`, so old caches still load). A
+  failure is silent and retried the next day.
+- **People field keys:** `pick::pick_key` runs first for a focused people
+  field. Naming a group (`naming`) takes only name characters, Enter and
+  Esc. `Ctrl-G` starts naming. With suggestions showing, ↑/↓/Tab/Enter/Esc
+  belong to the list. Otherwise `PeopleInput::handle`: ←/→ move `sel` over
+  the chosen people, Backspace/Delete remove it, Esc clears it.
+  `PickKey::SaveGroup` → `App::save_group` (updates `groups`, pushes
+  `Effect::SaveGroup`; main calls `settings::save_group`, which uses
+  `with_group` to replace or append one line under `[groups]`, keeping the
+  rest of the file). `NotMine` falls through to the form / free-time keys.
+  UI: `draw_people_input` (names in accent, `sel` reversed; the naming
+  prompt) and `draw_suggestions`. Details and free time's "Can't see" use
+  `person_label` when Google gives no name.
 - **Form layout:** `ui::form_layout` — 19 rows; when the terminal is short
   the error line and buttons stay pinned at the bottom and the 16 field
   rows scroll to keep `focus_rows(focus)` visible (`▲ more` / `▼ more` in

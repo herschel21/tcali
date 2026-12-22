@@ -651,17 +651,25 @@ offers the people you meet whose name or address starts with it.}
   \key{Tab} \enspace or \key{Enter} & add the highlighted person (the form is
                                     not saved) \\
   \key{Esc} & close the list (\key{Esc} again cancels the form) \\
-  \key{Backspace} & at the start of the field: remove the last person \\
+  \key{←} \key{→} & highlight one of the people added \\
+  \key{Backspace} & remove the highlighted person (or, with none highlighted,
+                    the last one) \\
+  \key{Ctrl-G} & save everyone in the field as a group \\
 \end{keys}
 
 The list comes from three places:
 \begin{itemize}
   \item \textbf{People on your events.} Everyone you have been in a meeting
-        with, in the events TCALI has loaded. People you meet often and
-        recently come first, and the list shows how many events you
-        share. It works offline too. Meeting rooms are left out.
-  \item \textbf{Your groups}, from the settings (section~\ref{sec:settings}):
-        choosing \typed{design} adds everyone in it.
+        with over the past year, or will be in the next three months.
+        People you meet often and recently come first, and the list shows
+        how many events you share. Meeting rooms are left out. TCALI
+        fetches these guest lists once a day, quietly in the background,
+        and keeps them in its saved copy, so this works offline too.
+  \item \textbf{Your groups}: choosing \typed{design} adds everyone in it.
+        To make a group, add the people, press \key{Ctrl-G}, type a name
+        and press \key{Enter}. TCALI writes it to your settings
+        (section~\ref{sec:settings}), where you can also edit groups by
+        hand.
   \item \textbf{A guess for colleagues you haven't met yet.} Typing
         \typed{ravi} offers \typed{ravi@yourcompany.com}, using the domain of
         your own address. It is marked \shown{not met yet} and only added if
@@ -669,8 +677,9 @@ The list comes from three places:
         \texttt{gmail.com}.
 \end{itemize}
 
-Once added, people show by name. You can still type a full email address
-for anyone else: a comma or space after it adds it.
+Once added, people show by name, here and in the event details, even when
+Google only gives an address. You can still type a full email address for
+anyone else: a comma or space after it adds it.
 
 When there are guests, the \emph{Email guests} switch decides whether Google
 emails them the invitation. It is on for a new event. When you edit an
@@ -825,7 +834,9 @@ leads  = "ana@example.com, ravi@example.com"
 
 Under \texttt{[groups]}, each line is a group: its name, then the addresses
 in it, separated by commas. Put the groups at the end of the file: in this
-format, every line after \texttt{[groups]} is read as a group.
+format, every line after \texttt{[groups]} is read as a group. Groups you
+save with \key{Ctrl-G} are added here for you; the rest of the file is left
+as it is.
 
 Text after \texttt{\#} is a comment. Settings are read when TCALI starts.
 If a line can't be used, TCALI names it at the top of the screen (until you
@@ -859,7 +870,8 @@ credentials.json & the sign-in key you created in Google Cloud. It
 token.json & your sign-in. Anyone with this file can read and change your
              calendar: never share it. \\
 calendars.json & which calendars you chose to show or hide. \\
-cache.json & the saved copy of your events (section~\ref{sec:offline}). \\
+cache.json & the saved copy of your events (section~\ref{sec:offline}), and
+             the past year's guest lists, for picking people by name. \\
 settings.toml & your settings, if you made any. \\
 \bottomrule
 \end{tabularx}
@@ -997,7 +1009,9 @@ Press \key{?} in TCALI for the same list.
   \key{↑} \key{↓} & choose \\
   \key{Tab} \enspace \key{Enter} & add the highlighted one \\
   \key{Esc} & close the list \\
-  \key{Backspace} & at the start: remove the last person \\
+  \key{←} \key{→} & highlight a person added \\
+  \key{Backspace} & remove the highlighted (or last) person \\
+  \key{Ctrl-G} & save everyone in the field as a group \\
 \end{keys}
 
 \subsection*{Lists: search, free time, calendars}

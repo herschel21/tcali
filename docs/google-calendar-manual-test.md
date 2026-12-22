@@ -184,6 +184,16 @@ and delete them afterwards.
       everyone in it; save → the web UI shows all of them as guests
 - [ ] `f` → `Tab` → a name → `Enter` adds them → `Enter` again checks their
       calendar
+- [ ] A colleague you last met 3–11 months ago (not in the loaded months):
+      a few seconds after start they are suggested, with their name and
+      count; restart with the network off → still suggested (saved copy)
+- [ ] `←` highlights the last person, `←` again the one before;
+      `Backspace` removes the highlighted one; save → web UI matches
+- [ ] Three guests → `Ctrl-G` → `myteam` → `Enter`: status "Saved group";
+      `settings.toml` gains `myteam = "…"` under `[groups]` (other lines
+      untouched); a new event → `myt` → `Tab` adds all three
+- [ ] Details of an event where a guest has no name in Google but does on
+      another event → the guest list shows the name
 
 ## Free time with people, offline copy, settings
 

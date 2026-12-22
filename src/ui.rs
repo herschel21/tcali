@@ -293,6 +293,14 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("Ctrl-U", "clear"),
             ("Esc", "close"),
         ],
+        (Some(Modal::Free(st)), _) if st.typing && st.with.naming.is_some() => {
+            vec![("Enter", "save the group"), ("Esc", "cancel")]
+        }
+        (Some(Modal::Free(st)), _) if st.typing && st.with.sel.is_some() => vec![
+            ("Backspace", "remove"),
+            ("←/→", "choose"),
+            ("type", "add more"),
+        ],
         (Some(Modal::Free(st)), _) if st.typing && !app.suggestions(&st.with).is_empty() => {
             vec![
                 ("↑/↓", "choose"),
@@ -300,6 +308,11 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("Esc", "close list"),
             ]
         }
+        (Some(Modal::Free(st)), _) if st.typing && !st.with.chosen.is_empty() => vec![
+            ("Enter", "check their calendars"),
+            ("←", "pick one to remove"),
+            ("Ctrl-G", "save as group"),
+        ],
         (Some(Modal::Free(st)), _) if st.typing => vec![
             ("Enter", "check their calendars"),
             ("Tab", "back to the list"),
@@ -317,6 +330,17 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         }
         (Some(Modal::Calendars(_)), _) => {
             vec![("j/k", "move"), ("Space", "show / hide"), ("Esc", "close")]
+        }
+        (Some(Modal::Form(f)), _) if f.focus == FormField::Guests && f.guests.naming.is_some() => {
+            vec![("Enter", "save the group"), ("Esc", "cancel")]
+        }
+        (Some(Modal::Form(f)), _) if f.focus == FormField::Guests && f.guests.sel.is_some() => {
+            vec![
+                ("Backspace", "remove"),
+                ("←/→", "choose"),
+                ("type", "add more"),
+                ("Ctrl-G", "save as group"),
+            ]
         }
         (Some(Modal::Form(f)), _)
             if f.focus == FormField::Guests && !app.suggestions(&f.guests).is_empty() =>
@@ -341,7 +365,13 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 FormField::Calendar => v.push(("←/→", "calendar")),
                 FormField::Repeat => v.push(("←/→", "repeat")),
                 FormField::Notify => v.push(("Space", "email guests")),
-                FormField::Guests => v.push(("type", "a name or email")),
+                FormField::Guests if f.guests.chosen.is_empty() => {
+                    v.push(("type", "a name or email"))
+                }
+                FormField::Guests => {
+                    v.push(("←", "pick one to remove"));
+                    v.push(("Ctrl-G", "save as group"));
+                }
                 _ => {}
             }
             v.extend([
@@ -1071,15 +1101,48 @@ fn draw_people_input(
     focused: bool,
     area: Rect,
 ) -> Option<(u16, u16)> {
+    let bg = if focused { INPUT_FOCUS_BG } else { INPUT_BG };
+    if let Some(name) = &input.naming {
+        // Ctrl-G: "Save 3 people as group: name▏"
+        let n = input.valid_emails().len();
+        let who = if n == 1 {
+            "1 person".to_string()
+        } else {
+            format!("{n} people")
+        };
+        let prompt = format!(" Save {who} as group: ");
+        let at = prompt.chars().count() + name.cursor;
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(prompt, bold().fg(ACCENT)),
+                Span::styled(name.value.clone(), Style::new().fg(FG)),
+            ]))
+            .style(Style::new().bg(bg)),
+            area,
+        );
+        return focused.then(|| {
+            (
+                area.x + (at as u16).min(area.width.saturating_sub(1)),
+                area.y,
+            )
+        });
+    }
     if input.chosen.is_empty() {
         return draw_input(frame, &input.text, placeholder, focused, area);
     }
-    let bg = if focused { INPUT_FOCUS_BG } else { INPUT_BG };
-    // Every char with its style; people in the accent colour.
+    // Every char with its style; people in the accent colour, the one
+    // highlighted with ← (to remove) reversed.
     let mut cells: Vec<(char, Style)> = Vec::new();
+    let mut sel_at = None;
     for (i, email) in input.chosen.iter().enumerate() {
         let name = app.person_label(email);
-        cells.extend(name.chars().map(|c| (c, bold().fg(ACCENT))));
+        let style = if input.sel == Some(i) && focused {
+            sel_at = Some(cells.len());
+            bold().fg(BG).bg(ACCENT)
+        } else {
+            bold().fg(ACCENT)
+        };
+        cells.extend(name.chars().map(|c| (c, style)));
         // A comma after the last name only while adding more.
         let last = i + 1 == input.chosen.len();
         if !last || focused || !input.text.value.is_empty() {
@@ -1088,7 +1151,7 @@ fn draw_people_input(
     }
     let typed_at = cells.len();
     cells.extend(input.text.value.chars().map(|c| (c, Style::new().fg(FG))));
-    let cursor = typed_at + input.text.cursor;
+    let cursor = sel_at.unwrap_or(typed_at + input.text.cursor);
     // Scroll so the cursor stays in view.
     let width = area.width.saturating_sub(2) as usize;
     let start = cursor.saturating_sub(width.saturating_sub(1));
@@ -1341,7 +1404,7 @@ fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
         let who: Vec<String> = st
             .unknown
             .iter()
-            .map(|(id, why)| format!("{id} ({why})"))
+            .map(|(id, why)| format!("{} ({why})", app.person_label(id)))
             .collect();
         msg = format!("Can't see: {}. {msg}", who.join(", "));
     }
@@ -1690,7 +1753,10 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
             let mut spans = vec![
                 label(""),
                 Span::styled(format!("{mark} "), bold().fg(color)),
-                Span::raw(a.name().to_string()),
+                Span::raw(match &a.display_name {
+                    Some(n) if !n.trim().is_empty() => n.clone(),
+                    _ => app.person_label(&a.email),
+                }),
             ];
             if a.organizer {
                 spans.push(Span::styled("  organizer", Style::new().fg(DIM)));

@@ -502,6 +502,7 @@ impl App {
             match pick::pick_key(&self.people, &mut f.guests, key) {
                 pick::PickKey::Used => return,
                 pick::PickKey::Changed => return f.guests_edited(),
+                pick::PickKey::SaveGroup(name, emails) => return self.save_group(name, emails),
                 pick::PickKey::NotMine => {}
             }
         }

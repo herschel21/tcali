@@ -57,6 +57,13 @@ pub enum Job {
     },
     /// Natural-language create ("Lunch with Sam tomorrow 1pm").
     QuickAdd { cal: String, text: String },
+    /// Guest lists of these calendars' events over `[from, to)`, for
+    /// picking people by name. In the background: not counted as busy.
+    LoadPeople {
+        cals: Vec<String>,
+        from: NaiveDate,
+        to: NaiveDate,
+    },
     /// Your RSVP: `accepted`, `tentative` or `declined`.
     Respond {
         cal: String,
@@ -114,6 +121,8 @@ pub enum JobResult {
         status: String,
         result: Result<Event, ApiError>,
     },
+    /// Events with their guests (see [`Job::LoadPeople`]).
+    PeopleLoaded(Result<Vec<Event>, ApiError>),
     /// The job panicked; the worker survived.
     Crashed(String),
 }
@@ -180,6 +189,17 @@ pub fn execute(backend: &mut dyn CalendarBackend, job: Job) -> JobResult {
             scope: Scope::Following,
             result: backend.end_series(&cal, &series_id, &from),
         },
+        Job::LoadPeople { cals, from, to } => {
+            let (from, to) = (local_midnight_utc(from), local_midnight_utc(to));
+            let mut events = Vec::new();
+            for cal in cals {
+                match backend.list_guests(&cal, from, to) {
+                    Ok(evs) => events.extend(evs),
+                    Err(e) => return JobResult::PeopleLoaded(Err(e)),
+                }
+            }
+            JobResult::PeopleLoaded(Ok(events))
+        }
         Job::FreeBusy { ids, from, to } => {
             let result = backend.free_busy(&ids, local_midnight_utc(from), local_midnight_utc(to));
             JobResult::FreeBusy { ids, result }

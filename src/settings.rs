@@ -114,6 +114,66 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     (s, problems)
 }
 
+/// `text` (a settings file) with group `name` set to `emails`: its line is
+/// replaced if the group exists, else added at the end of `[groups]`
+/// (which is added if missing). Every other line is kept as it was.
+pub fn with_group(text: &str, name: &str, emails: &[String]) -> String {
+    let entry = format!("{name} = \"{}\"", emails.join(", "));
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let header = |l: &str| {
+        let l = strip_comment(l).trim();
+        l.starts_with('[') && l.ends_with(']')
+    };
+    let start = lines
+        .iter()
+        .position(|l| strip_comment(l).trim().replace(' ', "") == "[groups]");
+    match start {
+        Some(start) => {
+            let end = (start + 1..lines.len())
+                .find(|&i| header(&lines[i]))
+                .unwrap_or(lines.len());
+            let same = (start + 1..end).find(|&i| {
+                strip_comment(&lines[i])
+                    .split_once('=')
+                    .is_some_and(|(k, _)| unquote(k.trim()) == name)
+            });
+            match same {
+                Some(i) => lines[i] = entry,
+                None => {
+                    // After the section's last line with something on it.
+                    let at = (start + 1..end)
+                        .rev()
+                        .find(|&i| !lines[i].trim().is_empty())
+                        .map_or(start + 1, |i| i + 1);
+                    lines.insert(at, entry);
+                }
+            }
+        }
+        None => {
+            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                lines.push(String::new());
+            }
+            lines.push("# Groups you can add by name, as guests or in free time".into());
+            lines.push("[groups]".into());
+            lines.push(entry);
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+/// Add or replace group `name` in the settings file at `path` (created if
+/// missing), atomically.
+pub fn save_group(path: &Path, name: &str, emails: &[String]) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, with_group(&text, name, emails))?;
+    std::fs::rename(&tmp, path)
+}
+
 /// A group's addresses: commas between them, at least one, all valid.
 fn parse_group(value: &str) -> Result<Vec<String>, String> {
     let emails = crate::model::split_guests(value);
@@ -247,5 +307,42 @@ mod tests {
                 "line 7: unknown section [colours]",
             ]
         );
+    }
+
+    #[test]
+    fn saving_a_group_keeps_the_rest_of_the_file() {
+        let e = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // No file yet.
+        let t = with_group("", "design", &e(&["a@x.com", "b@x.com"]));
+        assert_eq!(
+            t,
+            "# Groups you can add by name, as guests or in free time\n[groups]\ndesign = \"a@x.com, b@x.com\"\n"
+        );
+        // Settings, no groups: added after a blank line.
+        let t = with_group("work_hours = \"9-18\"  # mine\n", "ops", &e(&["o@x.com"]));
+        assert!(
+            t.starts_with("work_hours = \"9-18\"  # mine\n\n# Groups"),
+            "{t}"
+        );
+        // A new group goes after the last one; a known one is replaced.
+        let file = "remind_minutes = 5\n\n[groups]\n# the team\ndesign = \"a@x.com\"\nops = \"o@x.com\"\n\n";
+        let t = with_group(file, "leads", &e(&["l@x.com"]));
+        assert_eq!(
+            t,
+            "remind_minutes = 5\n\n[groups]\n# the team\ndesign = \"a@x.com\"\nops = \"o@x.com\"\nleads = \"l@x.com\"\n\n"
+        );
+        let t = with_group(&t, "design", &e(&["a@x.com", "c@x.com"]));
+        let (s, problems) = parse(&t);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(s.remind_minutes, Some(5));
+        assert_eq!(
+            s.groups,
+            vec![
+                ("design".to_string(), e(&["a@x.com", "c@x.com"])),
+                ("ops".to_string(), e(&["o@x.com"])),
+                ("leads".to_string(), e(&["l@x.com"])),
+            ]
+        );
+        assert!(t.contains("# the team\n"), "comments stay");
     }
 }

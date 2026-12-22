@@ -200,5 +200,6 @@ impl App {
         }
         self.announce_refresh = false;
         self.google = (self.auth_check)();
+        self.load_people_history();
     }
 }

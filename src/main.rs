@@ -103,6 +103,7 @@ fn main() -> std::io::Result<()> {
         &results,
         &prefs_path,
         &cache_path,
+        &settings_path,
     );
     ratatui::restore();
     result
@@ -115,6 +116,7 @@ fn run(
     results: &std::sync::mpsc::Receiver<JobResult>,
     prefs_path: &std::path::Path,
     cache_path: &std::path::Path,
+    settings_path: &std::path::Path,
 ) -> std::io::Result<()> {
     while !app.quit {
         app.tick(Local::now().naive_local());
@@ -136,6 +138,14 @@ fn run(
                 Effect::SaveCalendarPrefs(prefs) => {
                     if let Err(e) = save_calendar_prefs(prefs_path, &prefs) {
                         app.set_status(format!("Could not save calendar choices: {e}"), true);
+                    }
+                }
+                Effect::SaveGroup { name, emails } => {
+                    if let Err(e) = settings::save_group(settings_path, &name, &emails) {
+                        app.set_status(
+                            format!("Could not save the group in settings.toml: {e}"),
+                            true,
+                        );
                     }
                 }
                 Effect::Copy(text) => {

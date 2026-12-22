@@ -203,6 +203,31 @@ impl CalendarBackend for Fake {
         Ok(v)
     }
 
+    fn list_guests(
+        &mut self,
+        cal: &str,
+        from: chrono::DateTime<chrono::Utc>,
+        to: chrono::DateTime<chrono::Utc>,
+    ) -> Result<Vec<Event>, ApiError> {
+        let (from, to) = (
+            from.with_timezone(&Local).date_naive(),
+            to.with_timezone(&Local).date_naive(),
+        );
+        if let Some(e) = &self.fail_list {
+            return Err(e.clone());
+        }
+        Ok(self
+            .cal_events(cal)
+            .iter()
+            .filter(|e| e.recurrence.is_empty())
+            .filter(|e| {
+                let d = tcali::model::event_day(e, from);
+                d >= from && d < to
+            })
+            .cloned()
+            .collect())
+    }
+
     fn list_range(
         &mut self,
         cal: &str,
@@ -503,7 +528,7 @@ fn cell(app: &App, d: NaiveDate) -> ui::CalCell {
 fn user_jobs(app: &mut App) -> Vec<Job> {
     app.take_jobs()
         .into_iter()
-        .filter(|j| !matches!(j, Job::LoadRange { .. }))
+        .filter(|j| !matches!(j, Job::LoadRange { .. } | Job::LoadPeople { .. }))
         .collect()
 }
 

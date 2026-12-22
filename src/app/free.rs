@@ -164,7 +164,10 @@ impl App {
         };
         let mut st = st.clone();
         if st.typing {
-            if let pick::PickKey::NotMine = pick::pick_key(&self.people, &mut st.with, key) {
+            let picked = pick::pick_key(&self.people, &mut st.with, key);
+            if let pick::PickKey::SaveGroup(name, emails) = picked {
+                self.save_group(name, emails);
+            } else if let pick::PickKey::NotMine = picked {
                 match key.code {
                     KeyCode::Tab | KeyCode::Esc | KeyCode::Down | KeyCode::BackTab => {
                         st.typing = false

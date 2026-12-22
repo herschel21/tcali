@@ -4,11 +4,12 @@ use super::*;
 
 impl App {
     pub fn apply(&mut self, result: JobResult) {
-        if !matches!(result, JobResult::Progress(_)) {
+        if !matches!(result, JobResult::Progress(_) | JobResult::PeopleLoaded(_)) {
             self.in_flight = self.in_flight.saturating_sub(1);
         }
         match result {
             JobResult::Progress(msg) => self.set_status(msg, false),
+            JobResult::PeopleLoaded(result) => self.people_loaded(result),
             JobResult::Crashed(msg) => {
                 // A crashed load must not leave anything stuck as "loading".
                 self.loading.clear();

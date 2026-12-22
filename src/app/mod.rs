@@ -146,6 +146,8 @@ pub enum Effect {
     /// Persist which calendars are shown (id → shown), overriding Google's
     /// own "show in list" setting.
     SaveCalendarPrefs(BTreeMap<String, bool>),
+    /// Add (or replace) a group in settings.toml.
+    SaveGroup { name: String, emails: Vec<String> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,6 +207,10 @@ pub struct App {
     pub people: crate::people::People,
     /// Groups from settings.toml.
     groups: Vec<(String, Vec<String>)>,
+    /// A year of guest lists (fetched once a day, kept in the saved copy).
+    history: crate::people::History,
+    /// The day the guest history was last asked for.
+    history_asked: Option<NaiveDate>,
     /// The user's calendars: primary first, then own, then the rest.
     /// Empty until the calendar list loads.
     calendars: Vec<CalendarInfo>,
@@ -274,6 +280,8 @@ impl App {
             rows: Vec::new(),
             people: Default::default(),
             groups: Vec::new(),
+            history: Default::default(),
+            history_asked: None,
             calendars: Vec::new(),
             calendars_loading: false,
             cal_prefs: BTreeMap::new(),

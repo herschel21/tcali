@@ -811,3 +811,27 @@ fn free_busy_asks_for_everyone_at_once() {
         })
     );
 }
+
+#[test]
+fn guest_history_asks_only_for_guests_and_pages() {
+    let mock = Mock::start();
+    seed(&mock);
+    let (mut g, _) = client(&mock, "guest-history");
+    g.list_calendars().unwrap(); // get the token refresh out of the way
+    mock.take_log();
+    let from = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+    let evs = g
+        .list_guests(HOLIDAYS, from, from + Duration::days(120))
+        .unwrap();
+    assert_eq!(evs.len(), 3, "both pages");
+    let log = mock.take_log();
+    assert_eq!(log.len(), 2);
+    let r = &log[0];
+    assert_eq!(r.path[3], HOLIDAYS);
+    assert_eq!(r.q("singleEvents"), Some("true"));
+    assert_eq!(
+        r.q("fields"),
+        Some("nextPageToken,items(id,start,end,attendees(email,displayName,self,resource))")
+    );
+    assert!(log[1].q("pageToken").is_some(), "the second page");
+}

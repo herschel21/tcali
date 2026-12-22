@@ -1,6 +1,7 @@
 //! Picking guests and free-time people by name.
 
 use super::*;
+use tcali::app::{Effect, PeopleInput, TextInput};
 use tcali::model::Attendee;
 
 fn guest(email: &str, name: Option<&str>) -> Attendee {
@@ -192,4 +193,197 @@ fn free_time_with_people_by_name() {
         matches!(&jobs[..], [Job::FreeBusy { ids, .. }] if ids == &["sam.patel@example.com".to_string()]),
         "{jobs:?}"
     );
+}
+
+/// Run jobs to the end, keeping them (to see what was asked).
+fn drive_log(app: &mut App, fake: &mut Fake) -> Vec<Job> {
+    let mut all = Vec::new();
+    loop {
+        let jobs = app.take_jobs();
+        if jobs.is_empty() {
+            return all;
+        }
+        for job in jobs {
+            all.push(job.clone());
+            let r = execute(fake, job);
+            app.apply(r);
+        }
+    }
+}
+
+fn asked_history(jobs: &[Job]) -> usize {
+    jobs.iter()
+        .filter(|j| matches!(j, Job::LoadPeople { .. }))
+        .count()
+}
+
+#[test]
+fn people_from_a_year_back_are_learned_once_a_day_and_kept() {
+    let mut fake = people_fake();
+    let mut old = timed(
+        "o",
+        "Offsite",
+        today() - Duration::days(200),
+        (10, 0),
+        (11, 0),
+    );
+    old.attendees = vec![guest("olga@example.com", Some("Olga Ivanova"))];
+    fake.events.push(old);
+
+    let mut app = new_app();
+    app.refresh();
+    let jobs = drive_log(&mut app, &mut fake);
+    let [Job::LoadPeople { cals, from, to }] = &jobs
+        .iter()
+        .filter(|j| matches!(j, Job::LoadPeople { .. }))
+        .cloned()
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("{jobs:?}")
+    };
+    assert_eq!(cals, &["primary".to_string()], "your own calendars");
+    assert_eq!((*from, *to), tcali::people::history_window(today()));
+    assert!(!app.busy(), "in the background");
+    let found = app.suggestions(&PeopleInput {
+        text: TextInput::new("olg"),
+        ..Default::default()
+    });
+    assert_eq!(
+        found.iter().flat_map(|s| s.emails()).next().as_deref(),
+        Some("olga@example.com")
+    );
+
+    // Not again today…
+    app.refresh();
+    assert_eq!(asked_history(&drive_log(&mut app, &mut fake)), 0);
+    // …and kept in the saved copy: a new start knows Olga at once.
+    let saved = app.take_cache().expect("saved");
+    let mut next = new_app();
+    next.load_cache(saved.clone());
+    assert_eq!(next.person_label("olga@example.com"), "Olga Ivanova");
+    next.refresh();
+    assert_eq!(
+        asked_history(&drive_log(&mut next, &mut fake)),
+        0,
+        "fetched today"
+    );
+    // The next day, it is fetched again.
+    let mut tomorrow = new_app();
+    tomorrow.load_cache(saved);
+    tomorrow.tick(today().succ_opt().unwrap().and_hms_opt(9, 0, 0).unwrap());
+    tomorrow.refresh();
+    assert_eq!(asked_history(&drive_log(&mut tomorrow, &mut fake)), 1);
+}
+
+fn guests_field(app: &mut App) {
+    while form(app).focus != FormField::Guests {
+        app.handle_key(key(KeyCode::Tab));
+    }
+}
+
+#[test]
+fn any_person_can_be_taken_off_and_saved_as_a_group() {
+    let mut fake = people_fake();
+    let mut app = started(&mut fake);
+    press(&mut app, "nSync");
+    guests_field(&mut app);
+    for name in ["pri", "sam"] {
+        press(&mut app, name);
+        enter(&mut app);
+    }
+    press(&mut app, "lee@other.org ");
+    assert_eq!(
+        form(&app).guests.emails(),
+        [
+            "priya@example.com",
+            "sam.patel@example.com",
+            "lee@other.org"
+        ]
+    );
+    assert!(ui::key_hints(&app).contains(&("←", "pick one to remove")));
+
+    // ← from the start of the typing highlights the last person, then
+    // the one before; Backspace takes that one off.
+    app.handle_key(key(KeyCode::Left));
+    app.handle_key(key(KeyCode::Left));
+    assert_eq!(form(&app).guests.sel, Some(1));
+    assert!(ui::key_hints(&app).contains(&("Backspace", "remove")));
+    app.handle_key(key(KeyCode::Backspace));
+    assert_eq!(
+        form(&app).guests.emails(),
+        ["priya@example.com", "lee@other.org"]
+    );
+    assert_eq!(form(&app).guests.sel, Some(0), "Priya now");
+    // Typing goes back to the end; Esc leaves the highlight, not the form.
+    app.handle_key(key(KeyCode::Esc));
+    assert!(matches!(app.modal, Some(Modal::Form(_))));
+    assert_eq!(form(&app).guests.sel, None);
+    press(&mut app, "sa");
+    enter(&mut app);
+    assert_eq!(form(&app).guests.emails().len(), 3);
+
+    // Ctrl-G: save them as a group (only name characters are taken).
+    ctrl(&mut app, 'g');
+    assert!(render(&app, 100, 30).contains("Save 3 people as group:"));
+    press(&mut app, "my team!");
+    app.handle_key(key(KeyCode::Enter));
+    assert!(
+        matches!(app.modal, Some(Modal::Form(_))),
+        "Enter saved the group, not the event"
+    );
+    assert_eq!(
+        app.take_effects(),
+        [Effect::SaveGroup {
+            name: "myteam".into(),
+            emails: vec![
+                "priya@example.com".into(),
+                "lee@other.org".into(),
+                "sam.patel@example.com".into()
+            ]
+        }]
+    );
+    assert!(
+        app.status.contains("Saved group \"myteam\" (3 people)"),
+        "{}",
+        app.status
+    );
+    // It can be picked at once, in a new event.
+    app.handle_key(key(KeyCode::Esc));
+    app.handle_key(key(KeyCode::Esc));
+    press(&mut app, "n");
+    guests_field(&mut app);
+    press(&mut app, "myt");
+    app.handle_key(key(KeyCode::Tab));
+    assert_eq!(form(&app).guests.emails().len(), 3);
+    // Esc while naming cancels just the naming.
+    ctrl(&mut app, 'g');
+    app.handle_key(key(KeyCode::Esc));
+    assert!(matches!(app.modal, Some(Modal::Form(_))));
+    assert!(form(&app).guests.naming.is_none());
+    assert!(app.take_effects().is_empty());
+}
+
+#[test]
+fn guests_show_by_name_wherever_tcali_knows_it() {
+    let mut fake = people_fake();
+    let mut app = started(&mut fake);
+    // Tomorrow's Sync has Priya without a name; the Review today has it.
+    app.select_day(today() + Duration::days(1));
+    while app.selected_row().is_some_and(|r| r.summary != "Sync") {
+        press(&mut app, "j");
+    }
+    enter(&mut app);
+    let screen = render(&app, 100, 30);
+    assert!(screen.contains("Priya Sharma"), "{screen}");
+    assert!(!screen.contains("priya@example.com"));
+
+    // Free time: people whose calendars can't be seen, by name.
+    app.handle_key(key(KeyCode::Esc));
+    press(&mut app, "f");
+    app.handle_key(key(KeyCode::Tab));
+    press(&mut app, "sam");
+    enter(&mut app);
+    enter(&mut app);
+    drive(&mut app, &mut fake);
+    assert!(render(&app, 120, 30).contains("Can't see: Sam Patel ("));
 }
