@@ -26,6 +26,7 @@
 - 🔍 **Find a free slot with colleagues.** TCALI checks everyone's calendars and lists only the times that suit all of you.
 - ✍️ **Type times like you'd say them.** `tomorrow 3pm`, `fri 10:30`, `+45m`.
 - ⚠️ **Spot double bookings.** Overlapping meetings are marked, and the form warns you before you book over something.
+- 🚪 **Book a meeting room.** Type `conf` in Location, see which rooms are free then, pick one.
 - 📋 **Copy a meeting to another day.** `D`, type `fri 3pm`, save. Same guests, place and notes, with its own Meet link.
 - 🔔 **Desktop reminders** a few minutes before each meeting.
 - 🔒 **Private.** It talks only to Google. There is no server in between and no account to make.
@@ -215,7 +216,7 @@ TCALI connects only to Google, and everything it keeps stays in its folder on yo
 |---|---|
 | `credentials.json` | the sign-in key you made. It identifies the app, not you. |
 | `token.json` | your sign-in. **Never share this file.** |
-| `cache.json` | a saved copy of your events (and the past year's guest lists, for picking people by name), so TCALI opens instantly and works offline |
+| `cache.json` | a saved copy of your events (plus the past year's guest lists and the meeting rooms it has seen, for picking them by name), so TCALI opens instantly and works offline |
 | `calendars.json`, `settings.toml` | your choices |
 
 Only your user account can read your sign-in and saved events. To withdraw access at any time, remove TCALI at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and delete `token.json`.

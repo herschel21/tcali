@@ -68,9 +68,15 @@ impl App {
         // A copy gets its own call: never the original's link.
         f.meet = links::meeting_link(ev).is_some_and(|m| m.label == "Meet");
         f.guests = PeopleInput::from_emails(&ev.guest_emails());
+        // The same room, booked for the new time.
+        f.room = crate::rooms::rooms_of(ev)
+            .into_iter()
+            .next()
+            .map(|(e, _)| e);
         f.focus = FormField::Start;
         f.start.select_all();
         self.modal = Some(Modal::Form(f));
+        self.ask_room_busy();
         self.set_status(
             format!(
                 "Copy of \"{}\": change the day or time, then save.",

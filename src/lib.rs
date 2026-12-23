@@ -19,6 +19,7 @@ pub mod calendar;
 pub mod links;
 pub mod model;
 pub mod people;
+pub mod rooms;
 pub mod settings;
 pub mod system;
 pub mod ui;

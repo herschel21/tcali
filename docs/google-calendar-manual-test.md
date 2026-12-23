@@ -91,6 +91,26 @@ and delete them afterwards.
 - [ ] `n` at a time that overlaps → `⚠ Clashes with …` above the buttons;
       saving still works
 
+### Meeting rooms
+- [ ] Teach TCALI your rooms: make one event in the web UI with all the
+      rooms (at a quiet time) → `r` → `n`, Tab to Location, type part of a
+      room's name → the rooms are listed → delete that event → `r` → the
+      rooms are still listed
+- [ ] Or: web UI, Other calendars → + → Browse resources → add a room →
+      `r` → it is listed in Location
+- [ ] Book a free room: type its name, pick it (`free` shown) → save → web
+      UI: the room is a guest and has accepted; `v` in TCALI shows
+      `Room … ✓ booked`
+- [ ] A room taken at that time shows `⚠ booked` in the list and
+      `⚠ … is booked then` on the form; saving anyway → the room declines,
+      `v` shows `✗ declined`
+- [ ] `e` on the booked event → `room … ✓ free` (its own booking doesn't
+      count) → change the title → save → the room is still booked
+- [ ] `e` → change the room → save → web UI: the new room only, other guests
+      and their answers unchanged
+- [ ] `e` → empty Location → save → no room on the event
+- [ ] `D` on it → `fri 3pm` → save → the copy books the same room
+
 ### Safety
 - [ ] No duplicate events after create → edit → refresh cycles
 - [ ] Existing personal events unchanged (spot-check a few in the web UI)

@@ -633,7 +633,8 @@ The rest of the form, in \key{Tab} order:
            monthly, annually \\
   Guests & type a name and pick from the list (section~\ref{sec:guests}) \\
   Email guests & appears when there are guests: send them Google's invitation \\
-  Location & a room, an address or a link \\
+  Location & a room, an address or a link; type a meeting room's name to
+             book it (section~\ref{sec:rooms}) \\
   Description & notes for the event \\
   Reminder & \key{←}/\key{→}: when Google reminds you: the calendar's
              default, at the start, 5, 10, 15 or 30 minutes, an hour or a
@@ -738,10 +739,41 @@ An edit changes only what you changed in the form. If an event has
 reminders the form can't show (several of them, or email ones), the
 Reminder line says \shown{As set in Google}, and they are kept.
 
+\subsection{Meeting rooms}\label{sec:rooms}
+
+In Google Calendar, you book a meeting room by inviting it to the event, and
+the room accepts, or declines when it is taken. TCALI can do the same.
+
+\paragraph{Which rooms TCALI knows.} Listing all of an organisation's rooms
+needs an administrator, so TCALI learns them instead:
+\begin{itemize}
+  \item from the rooms on your events, including the past year's meetings;
+  \item from room calendars you added in Google Calendar on the web
+        (\emph{Other calendars} \sym{→} \emph{+} \sym{→} \emph{Browse
+        resources}).
+\end{itemize}
+Once seen, a room stays known, even after the event it came from is gone.
+A quick way to teach TCALI a set of rooms is to make one event with all of
+them, let TCALI refresh (\key{r}), and delete the event again.
+
+\paragraph{Booking one.} In the event form, type part of a room's name in
+\emph{Location}, such as \typed{conf}. Matching rooms are listed, each marked
+\shown{free} or \shown{\sym{⚠} booked} for the time you chose. Choose with
+\key{↑}/\key{↓} and press \key{Tab} or \key{Enter}: the room's name fills in the
+location, and the room is invited when you save. If it's taken, the form
+says so (\shown{\sym{⚠} BLR-3F-Conf A (8) is booked then}), but you can still
+save. Empty the Location field to drop the room.
+
+The event's details show its room and its answer:
+\shown{\sym{✓} booked}, \shown{\sym{✗} declined} (taken, or you may not book
+it) or \shown{waiting for the room}. Editing an event keeps its rooms unless
+you change the room. A duplicated event (\key{D}) books the same room for
+its new time.
+
 \subsection{Duplicating an event}
 
 To make another event like one you have (the same title, length, place,
-notes, guests, reminder and colour), select it and press \key{D}, in the
+room, notes, guests, reminder and colour), select it and press \key{D}, in the
 list or in its details. A new-event form opens with the start selected:
 type the new day and time, such as \typed{fri 3pm}, and save. If the event
 had a Google Meet call, the copy gets a new Meet link of its own.
@@ -916,8 +948,9 @@ credentials.json & the sign-in key you created in Google Cloud. It
 token.json & your sign-in. Anyone with this file can read and change your
              calendar: never share it. \\
 calendars.json & which calendars you chose to show or hide. \\
-cache.json & the saved copy of your events (section~\ref{sec:offline}), and
-             the past year's guest lists, for picking people by name. \\
+cache.json & the saved copy of your events (section~\ref{sec:offline}), the
+             past year's guest lists, for picking people by name, and the
+             meeting rooms TCALI has seen. \\
 settings.toml & your settings, if you made any. \\
 \bottomrule
 \end{tabularx}

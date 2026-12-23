@@ -16,6 +16,7 @@ mod loading;
 mod persist;
 mod pick;
 mod results;
+mod rooms;
 mod rows;
 mod search;
 mod series;
@@ -24,6 +25,7 @@ pub use form::{CalendarChoice, FormField, FormState, NUDGE_MINS};
 pub use free::{FreeState, Slot, parse_work_hours};
 pub use input::{PeopleInput, TextInput};
 pub use jobs::{Job, JobResult, execute, series_payload};
+pub use rooms::{ROOM_SUGGESTIONS, RoomDay, RoomFree};
 pub use rows::{Phase, Row};
 pub use search::SearchState;
 pub use series::{Scope, ScopeAction, ScopeState};
@@ -211,6 +213,10 @@ pub struct App {
     history: crate::people::History,
     /// The day the guest history was last asked for.
     history_asked: Option<NaiveDate>,
+    /// Meeting rooms TCALI has seen (kept in the saved copy).
+    pub rooms: crate::rooms::Rooms,
+    /// Rooms' busy times by day, for the form.
+    room_busy: HashMap<NaiveDate, RoomDay>,
     /// The user's calendars: primary first, then own, then the rest.
     /// Empty until the calendar list loads.
     calendars: Vec<CalendarInfo>,
@@ -282,6 +288,8 @@ impl App {
             groups: Vec::new(),
             history: Default::default(),
             history_asked: None,
+            rooms: Default::default(),
+            room_busy: HashMap::new(),
             calendars: Vec::new(),
             calendars_loading: false,
             cal_prefs: BTreeMap::new(),
@@ -375,6 +383,7 @@ impl App {
         });
         let ids: HashSet<String> = list.iter().map(|c| c.id.clone()).collect();
         self.calendars = list;
+        self.learn_rooms([]);
         self.rows.retain(|r| ids.contains(&r.calendar));
         self.loaded.retain(|(c, _)| ids.contains(c));
     }

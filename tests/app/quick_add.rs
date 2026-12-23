@@ -244,5 +244,10 @@ fn declined_events_are_dimmed_and_skipped() {
     ] {
         assert!(screen.contains(needle), "{needle:?} missing in\n{screen}");
     }
-    assert!(!screen.contains("room-4"), "rooms are not guests");
+    // Rooms are not guests (2 above): they get their own line.
+    let room = screen
+        .lines()
+        .find(|l| l.contains("room-4"))
+        .unwrap_or_else(|| panic!("no room line in\n{screen}"));
+    assert!(room.contains("Room "), "{room}");
 }
