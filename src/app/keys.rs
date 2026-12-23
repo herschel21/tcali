@@ -116,6 +116,7 @@ impl App {
             KeyCode::Char('f') => self.open_free(),
             KeyCode::Char('e') => self.edit_event(),
             KeyCode::Char('d') => self.delete_event(),
+            KeyCode::Char('D') => self.duplicate_event(),
             KeyCode::Char('r') => self.refresh(),
             KeyCode::Char('?') => self.modal = Some(Modal::Help(0)),
             KeyCode::Char('q') => self.quit = true,

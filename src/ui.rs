@@ -126,6 +126,8 @@ pub enum ListLine {
         color: Option<(u8, u8, u8)>,
         /// One occurrence of a repeating event (`↻`).
         recurring: bool,
+        /// It overlaps another of your events (`⚠`).
+        clash: bool,
     },
     /// The current-time marker (today only), e.g. `now 10:42`.
     Now(String),
@@ -142,6 +144,7 @@ fn list_row(app: &App, r: &crate::app::Row, d: NaiveDate, selected: bool) -> Lis
         declined: r.declined,
         color: app.row_color(r),
         recurring: r.event.is_recurring(),
+        clash: app.row_clashes(r),
     }
 }
 
@@ -364,6 +367,8 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             match f.focus {
                 FormField::Calendar => v.push(("←/→", "calendar")),
                 FormField::Repeat => v.push(("←/→", "repeat")),
+                FormField::Reminder => v.push(("←/→", "reminder")),
+                FormField::Color => v.push(("←/→", "colour")),
                 FormField::Notify => v.push(("Space", "email guests")),
                 FormField::Guests if f.guests.chosen.is_empty() => {
                     v.push(("type", "a name or email"))
@@ -394,6 +399,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("w", "open in Google Calendar"),
                 ("e", "edit"),
                 ("d", "delete"),
+                ("D", "duplicate"),
                 ("j/k", "scroll"),
                 ("Esc", "close"),
             ]
@@ -404,6 +410,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("w", "open in Google Calendar"),
             ("e", "edit"),
             ("d", "delete"),
+            ("D", "duplicate"),
             ("j/k", "scroll"),
             ("Esc", "close"),
         ],
@@ -652,6 +659,7 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                 declined,
                 color,
                 recurring,
+                clash,
             } => {
                 let marker = if phase == Phase::Ongoing && !declined {
                     "● "
@@ -675,7 +683,8 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                         format!("↻ {tag}")
                     };
                 }
-                let tag_w = tag.chars().count();
+                let warn = if clash && !declined { "⚠ " } else { "" };
+                let tag_w = tag.chars().count() + warn.chars().count();
                 // One column goes to the colour bar.
                 let width = width.saturating_sub(1);
                 let room = width.saturating_sub(lead.chars().count() + tag_w + 1);
@@ -717,6 +726,14 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                     Span::styled(lead, time_style),
                     Span::styled(title, text_style),
                     Span::styled(" ", text_style),
+                    Span::styled(
+                        warn,
+                        if selected {
+                            bold().bg(PRIMARY).fg(WARNING)
+                        } else {
+                            bold().fg(WARNING)
+                        },
+                    ),
                     Span::styled(tag, tag_style),
                     Span::styled(fill, text_style),
                 ])]
@@ -1061,18 +1078,51 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
         f.focus == FormField::Guests,
         rows[13],
     ));
-    label(frame, "Description (optional):", rows[14]);
+    label(frame, "Location (optional):", rows[14]);
+    cursor = cursor.or(draw_input(
+        frame,
+        &f.location,
+        "a room, an address or a link",
+        f.focus == FormField::Location,
+        rows[15],
+    ));
+    label(frame, "Description (optional):", rows[16]);
     cursor = cursor.or(draw_input(
         frame,
         &f.description,
         "notes…",
         f.focus == FormField::Description,
-        rows[15],
+        rows[17],
     ));
-
+    let color_swatch = match f.color.as_deref().and_then(model::event_color) {
+        Some((r, g, b)) => Color::Rgb(r, g, b),
+        None => swatch,
+    };
     frame.render_widget(
-        Paragraph::new(f.error.clone()).style(bold().fg(ERROR)),
-        rows[16],
+        Paragraph::new(Line::from(vec![
+            Span::styled(" Reminder  ", Style::new().fg(DIM)),
+            Span::styled(
+                format!("‹ {} ›", f.reminder_label()),
+                switch(f.focus == FormField::Reminder),
+            ),
+            Span::styled("   Colour ", Style::new().fg(DIM)),
+            Span::styled("● ", Style::new().fg(color_swatch)),
+            Span::styled(
+                format!("‹ {} ›", f.color_name()),
+                switch(f.focus == FormField::Color),
+            ),
+        ])),
+        rows[18],
+    );
+
+    // The error line; when there is none, a clash warning.
+    let (msg, style) = match app.form_clash(f) {
+        Some(w) if f.error.is_empty() => (w, bold().fg(WARNING)),
+        _ => (f.error.clone(), bold().fg(ERROR)),
+    };
+    frame.render_widget(
+        Paragraph::new(ellipsize(&msg, rows[19].width as usize)).style(style),
+        rows[19],
     );
     frame.render_widget(
         Paragraph::new(Line::from(vec![
@@ -1081,7 +1131,7 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
             button("Save", f.focus == FormField::Save, PRIMARY),
         ]))
         .alignment(Alignment::Right),
-        rows[18],
+        rows[21],
     );
     if f.focus == FormField::Guests && rows[13].height > 0 {
         draw_suggestions(frame, app, &f.guests, rows[13], area);
@@ -1252,9 +1302,9 @@ pub fn time_hints(all_day: bool) -> (&'static str, &'static str) {
     }
 }
 
-/// The form's lines: 16 field rows, then the error line, a gap, buttons.
-const FORM_ROWS: u16 = 19;
-const FORM_FIELD_ROWS: u16 = 16;
+/// The form's lines: 19 field rows, then the error line, a gap, buttons.
+const FORM_ROWS: u16 = 22;
+const FORM_FIELD_ROWS: u16 = 19;
 
 struct FormLayout {
     /// One rect per form row; rows scrolled out of view have no height.
@@ -1273,7 +1323,9 @@ fn focus_rows(focus: FormField) -> (u16, u16) {
         FormField::Calendar => (9, 9),
         FormField::Repeat => (10, 10),
         FormField::Guests | FormField::Notify => (12, 13),
-        FormField::Description | FormField::Cancel | FormField::Save => (14, 15),
+        FormField::Location => (14, 15),
+        FormField::Description => (16, 17),
+        FormField::Reminder | FormField::Color | FormField::Cancel | FormField::Save => (18, 18),
     }
 }
 
@@ -1839,6 +1891,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("o", "join the selected event's call"),
             ("J", "join the call on now or starting within 10 min"),
             ("n / e / d", "new / edit / delete"),
+            ("D", "duplicate: a new event like the selected one"),
             ("a", "quick add: \"Lunch with Sam tomorrow 1pm\""),
             ("/", "search titles, places, notes and guests"),
             ("f", "free time: gaps in your working hours to book"),
@@ -1855,6 +1908,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("a / m / x", "accept / maybe / decline an invitation"),
             ("w", "open the event in Google Calendar"),
             ("e / d", "edit / delete"),
+            ("D", "duplicate: a new event like this one"),
             ("j / k", "scroll · Esc closes"),
         ],
     ),
@@ -1871,7 +1925,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Tab / Shift-Tab", "next / previous field"),
             ("Space or a", "toggle all-day (on the switch)"),
             ("m", "add a Google Meet link (on a switch)"),
-            ("← / →", "choose the calendar / how it repeats"),
+            ("← / →", "choose calendar, repeat, reminder, colour"),
             ("[ / ]", "move the time 15 min (all-day: 1 day)"),
             ("Start", "14:30 · 2pm · tomorrow 9am · fri · 5 feb"),
             ("End", "15:00 · +1h · +30m (all-day: +3d)"),

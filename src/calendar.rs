@@ -8,7 +8,7 @@ use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc}
 use serde_json::{Value, json};
 
 use crate::auth::{self, AuthError, Paths};
-use crate::model::{CalendarInfo, Event, EventPayload, EventTime};
+use crate::model::{CalendarInfo, Event, EventPayload, EventTime, Reminder};
 
 /// Google Calendar API v3 root.
 pub const API_BASE: &str = "https://www.googleapis.com/calendar/v3";
@@ -311,6 +311,31 @@ pub fn event_body(p: &EventPayload, for_patch: bool) -> Result<Value, ApiError> 
     }
     if let Some(rule) = &p.repeat {
         body["recurrence"] = json!([rule]);
+    }
+    if let Some(place) = &p.location
+        && (for_patch || !place.is_empty())
+    {
+        body["location"] = json!(place);
+    }
+    match p.reminder {
+        None => {}
+        // An update drops the old overrides (null clears a field).
+        Some(Reminder::Default) if for_patch => {
+            body["reminders"] = json!({"useDefault": true, "overrides": null})
+        }
+        Some(Reminder::Default) => body["reminders"] = json!({"useDefault": true}),
+        Some(Reminder::Off) => body["reminders"] = json!({"useDefault": false, "overrides": []}),
+        Some(Reminder::Before(m)) => {
+            body["reminders"] = json!({
+                "useDefault": false,
+                "overrides": [{"method": "popup", "minutes": m}],
+            })
+        }
+    }
+    match &p.color {
+        Some(Some(id)) => body["colorId"] = json!(id),
+        Some(None) if for_patch => body["colorId"] = Value::Null,
+        _ => {}
     }
     // New events list their guests here; an update merges them with the
     // current list (see `merge_attendees`).
@@ -772,6 +797,58 @@ mod tests {
             calendar: "primary".into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn place_reminder_and_colour_are_sent_only_when_set() {
+        // Untouched: none of them, new or edited.
+        for patch in [false, true] {
+            let b = event_body(&payload(false, ""), patch).unwrap();
+            for k in ["location", "reminders", "colorId"] {
+                assert!(b.get(k).is_none(), "{k} (patch: {patch})");
+            }
+        }
+        let p = EventPayload {
+            location: Some("Room 4".into()),
+            reminder: Some(Reminder::Before(10)),
+            color: Some(Some("11".into())),
+            ..payload(false, "")
+        };
+        let b = event_body(&p, false).unwrap();
+        assert_eq!(b["location"], "Room 4");
+        assert_eq!(
+            b["reminders"],
+            json!({"useDefault": false, "overrides": [{"method": "popup", "minutes": 10}]})
+        );
+        assert_eq!(b["colorId"], "11");
+        // Clearing them in an edit.
+        let p = EventPayload {
+            location: Some(String::new()),
+            reminder: Some(Reminder::Default),
+            color: Some(None),
+            ..payload(false, "")
+        };
+        let b = event_body(&p, true).unwrap();
+        assert_eq!(b["location"], "");
+        assert_eq!(
+            b["reminders"],
+            json!({"useDefault": true, "overrides": null})
+        );
+        assert_eq!(b["colorId"], Value::Null);
+        assert!(b.as_object().unwrap().contains_key("colorId"));
+        // A new event with no place says nothing about it; no reminder at
+        // all is an empty list.
+        let p = EventPayload {
+            location: Some(String::new()),
+            reminder: Some(Reminder::Off),
+            ..payload(false, "")
+        };
+        let b = event_body(&p, false).unwrap();
+        assert!(b.get("location").is_none());
+        assert_eq!(
+            b["reminders"],
+            json!({"useDefault": false, "overrides": []})
+        );
     }
 
     #[test]

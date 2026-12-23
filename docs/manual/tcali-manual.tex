@@ -510,6 +510,9 @@ Figure~\ref{fig:day} shows TCALI's main screen. From top to bottom:
                 \texttt{\sym{▶} Meet}, \texttt{\sym{▶} Zoom} and so on mark an
                 event with a call you can join.
           \item Events you declined are struck through.
+          \item \texttt{\sym{⚠}} marks events of yours that overlap: a
+                clash. Events you declined or marked \emph{Free}, and
+                all-day events, don't count.
         \end{itemize}
   \item[Week strip] the seven days of the open week. Dots again mark days
         with events.
@@ -592,6 +595,10 @@ About five minutes before each timed event, TCALI shows a desktop
 notification (while TCALI is running). Change the lead time, or turn
 reminders off, in the settings (section~\ref{sec:settings}).
 
+Google's own reminders (on your phone and in Google Calendar on the web) are
+separate: set them for one event with the \emph{Reminder} line of the event
+form (section~\ref{sec:newevent}).
+
 Reminders, \key{J} and the now/next line only look at calendars you own,
 and skip events you declined. A colleague's calendar you watch never pings
 you.
@@ -599,7 +606,7 @@ you.
 % ====================================================================== %
 \section{Creating and changing events}
 
-\subsection{A new event}
+\subsection{A new event}\label{sec:newevent}
 
 Press \key{n} to create an event on the open day.
 
@@ -636,8 +643,18 @@ The rest of the form, in \key{Tab} order:
            monthly, annually \\
   Guests & type a name and pick from the list (section~\ref{sec:guests}) \\
   Email guests & appears when there are guests: send them Google's invitation \\
+  Location & a room, an address or a link \\
   Description & notes for the event \\
+  Reminder & \key{←}/\key{→}: when Google reminds you: the calendar's
+             default, at the start, 5, 10, 15 or 30 minutes, an hour or a
+             day before, or none \\
+  Colour & \key{←}/\key{→}: the calendar's colour, or one of Google's 11
+           event colours \\
 \end{keys}
+
+If the time you chose overlaps another of your events, the form says so
+above the buttons: \shown{\sym{⚠} Clashes with Standup (09:00 -- 09:30)}.
+You can still save it.
 
 Save with \key{Ctrl-S} (or \key{Enter}); \key{Esc} cancels.
 \key{Shift-Tab} goes back a field, and \key{Ctrl-U} clears the field you are in.
@@ -726,6 +743,18 @@ Select an event and press \key{e} to edit it, or \key{d} to delete it
 (\key{y} confirms, \key{n} or \key{Esc} keeps it). Events in read-only
 calendars, such as public holidays or a colleague's shared calendar, can't
 be changed.
+
+An edit changes only what you changed in the form. If an event has
+reminders the form can't show (several of them, or email ones), the
+Reminder line says \shown{As set in Google}, and they are kept.
+
+\subsection{Duplicating an event}
+
+To make another event like one you have (the same title, length, place,
+notes, guests, reminder and colour), select it and press \key{D}, in the
+list or in its details. A new-event form opens with the start selected:
+type the new day and time, such as \typed{fri 3pm}, and save. If the event
+had a Google Meet call, the copy gets a new Meet link of its own.
 
 \subsection{Repeating events}
 
@@ -999,6 +1028,7 @@ Press \key{?} in TCALI for the same list.
   \key{o} & join the selected event's call \\
   \key{J} & join the call on now or starting within 10 minutes \\
   \key{n} \key{e} \key{d} & new / edit / delete \\
+  \key{D} & duplicate: a new event like the selected one \\
   \key{a} & quick add in plain English \\
   \key{/} & search \\
   \key{f} & free time (\key{Tab} in it: with other people) \\
@@ -1014,6 +1044,7 @@ Press \key{?} in TCALI for the same list.
   \key{a} \key{m} \key{x} & accept / maybe / decline \\
   \key{w} & open in Google Calendar \\
   \key{e} \key{d} & edit / delete \\
+  \key{D} & duplicate \\
   \key{j} \key{k} \enspace \key{Esc} & scroll \sym{·} close \\
 \end{keys}
 
@@ -1022,7 +1053,8 @@ Press \key{?} in TCALI for the same list.
   \key{Tab} \enspace \key{Shift-Tab} & next / previous field (a time is selected
                                      when you reach it) \\
   \key{[} \key{]} & move the time 15 minutes (all-day: a day) \\
-  \key{←} \key{→} & on a time: edit it in place; on Calendar or Repeat: choose \\
+  \key{←} \key{→} & on a time: edit it in place; on Calendar, Repeat,
+                    Reminder or Colour: choose \\
   \key{Space} & toggle the switch you are on \\
   \key{a} \enspace \key{m} & all-day / Google Meet (when not in a text field) \\
   \key{Ctrl-U} & clear the field \\

@@ -170,8 +170,9 @@ fn details_for_a_plain_event() {
 
 #[test]
 fn editing_keeps_the_call() {
-    // PATCH bodies never touch conferenceData/hangoutLink/location, so an
-    // edit made in TCALI cannot drop the Meet link.
+    // PATCH bodies never touch conferenceData/hangoutLink, nor location
+    // unless it was changed, so an edit made in TCALI cannot drop a call
+    // link.
     let mut app = new_app();
     app.new_event();
     set_form(&mut app, "X", "2026-03-01 09:00", "2026-03-01 10:00");

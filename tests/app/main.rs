@@ -23,6 +23,7 @@ use tcali::worker;
 mod agenda_free;
 mod calendar_view;
 mod calendars;
+mod everyday;
 mod form;
 mod meetings;
 mod people_settings_cache;

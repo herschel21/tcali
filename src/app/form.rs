@@ -1,6 +1,7 @@
 //! The new / edit event form: its state, validation and keys.
 
 use super::*;
+use crate::model::Reminder;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormField {
@@ -13,13 +14,16 @@ pub enum FormField {
     End,
     Guests,
     Notify,
+    Location,
     Description,
+    Reminder,
+    Color,
     Cancel,
     Save,
 }
 
 impl FormField {
-    const ORDER: [FormField; 12] = [
+    const ORDER: [FormField; 15] = [
         FormField::Title,
         FormField::Start,
         FormField::End,
@@ -29,7 +33,10 @@ impl FormField {
         FormField::Repeat,
         FormField::Guests,
         FormField::Notify,
+        FormField::Location,
         FormField::Description,
+        FormField::Reminder,
+        FormField::Color,
         FormField::Cancel,
         FormField::Save,
     ];
@@ -87,6 +94,23 @@ pub struct FormState {
     /// Editing every occurrence: the series id, and the occurrence's day
     /// (the series keeps its days; only the time can change).
     pub series: Option<(String, NaiveDate)>,
+    pub location: TextInput,
+    /// As loaded (sent only when changed).
+    pub orig_location: String,
+    /// `None`: the event has reminders the form can't show; kept.
+    pub reminder: Option<Reminder>,
+    /// As loaded (a new event: the calendar's default).
+    pub orig_reminder: Option<Reminder>,
+    /// Event colour (`colorId`); `None`: the calendar's colour.
+    pub color: Option<String>,
+    pub orig_color: Option<String>,
+}
+
+/// The colours to choose from: the calendar's, then Google's 11.
+fn color_choices() -> Vec<Option<String>> {
+    std::iter::once(None)
+        .chain((1..=11).map(|i| Some(i.to_string())))
+        .collect()
 }
 
 /// Minutes `[` / `]` move a time by (all-day: one day).
@@ -129,6 +153,12 @@ impl FormState {
             repeat: Repeat::Never,
             repeat_note: None,
             series: None,
+            location: TextInput::default(),
+            orig_location: String::new(),
+            reminder: Some(Reminder::Default),
+            orig_reminder: Some(Reminder::Default),
+            color: None,
+            orig_color: None,
         };
         // Read the initial values against themselves.
         let canon = |t: &str| model::parse_event_time(t, all_day);
@@ -151,6 +181,7 @@ impl FormState {
             FormField::Start => Some(&self.start),
             FormField::End => Some(&self.end),
             FormField::Guests => Some(&self.guests.text),
+            FormField::Location => Some(&self.location),
             FormField::Description => Some(&self.description),
             _ => None,
         }
@@ -161,6 +192,7 @@ impl FormState {
             FormField::Title => Some(&mut self.title),
             FormField::Start => Some(&mut self.start),
             FormField::End => Some(&mut self.end),
+            FormField::Location => Some(&mut self.location),
             FormField::Description => Some(&mut self.description),
             _ => None,
         }
@@ -222,6 +254,51 @@ impl FormState {
         if self.repeat_choosable() {
             self.repeat = self.repeat.step(delta);
         }
+    }
+
+    /// `10 min before`, … (or that Google's own reminders are kept).
+    pub fn reminder_label(&self) -> String {
+        match self.reminder {
+            Some(r) => r.label(),
+            None => "As set in Google".into(),
+        }
+    }
+
+    fn cycle_reminder(&mut self, delta: isize) {
+        let mut choices = Reminder::CHOICES.to_vec();
+        // A time the event already had stays a choice.
+        if let Some(r @ Reminder::Before(m)) = self.orig_reminder
+            && !choices.contains(&r)
+        {
+            let at = choices
+                .iter()
+                .position(|c| matches!(c, Reminder::Before(n) if *n > m) || *c == Reminder::Off)
+                .unwrap_or(choices.len());
+            choices.insert(at, r);
+        }
+        let i = match self
+            .reminder
+            .and_then(|r| choices.iter().position(|c| *c == r))
+        {
+            Some(i) => (i as isize + delta).rem_euclid(choices.len() as isize) as usize,
+            None => 0,
+        };
+        self.reminder = Some(choices[i]);
+    }
+
+    /// The colour's name and swatch (`None`: the calendar's colour).
+    pub fn color_name(&self) -> &'static str {
+        self.color
+            .as_deref()
+            .and_then(model::event_color_name)
+            .unwrap_or("Calendar's")
+    }
+
+    fn cycle_color(&mut self, delta: isize) {
+        let choices = color_choices();
+        let i = choices.iter().position(|c| *c == self.color).unwrap_or(0) as isize;
+        let n = choices.len() as isize;
+        self.color = choices[(i + delta).rem_euclid(n) as usize].clone();
     }
 
     fn ctx(&self) -> Ctx {
@@ -415,6 +492,10 @@ impl FormState {
                 .repeat_choosable()
                 .then(|| self.repeat.rrule().map(str::to_string))
                 .flatten(),
+            location: Some(self.location.value.trim().to_string())
+                .filter(|l| *l != self.orig_location.trim()),
+            reminder: self.reminder.filter(|r| Some(*r) != self.orig_reminder),
+            color: (self.color != self.orig_color).then(|| self.color.clone()),
         })
     }
 
@@ -543,6 +624,14 @@ impl App {
                     f.cycle_repeat(1);
                     Act::None
                 }
+                FormField::Reminder => {
+                    f.cycle_reminder(1);
+                    Act::None
+                }
+                FormField::Color => {
+                    f.cycle_color(1);
+                    Act::None
+                }
                 FormField::Notify => {
                     f.toggle_notify();
                     Act::None
@@ -561,25 +650,30 @@ impl App {
                         f.follow_start();
                     }
                     Act::None
-                } else if matches!(f.focus, FormField::Calendar | FormField::Repeat)
-                    && matches!(
-                        key.code,
-                        KeyCode::Left
-                            | KeyCode::Right
-                            | KeyCode::Char('h')
-                            | KeyCode::Char('l')
-                            | KeyCode::Char(' ')
-                    )
-                {
+                } else if matches!(
+                    f.focus,
+                    FormField::Calendar
+                        | FormField::Repeat
+                        | FormField::Reminder
+                        | FormField::Color
+                ) && matches!(
+                    key.code,
+                    KeyCode::Left
+                        | KeyCode::Right
+                        | KeyCode::Char('h')
+                        | KeyCode::Char('l')
+                        | KeyCode::Char(' ')
+                ) {
                     let delta = if matches!(key.code, KeyCode::Left | KeyCode::Char('h')) {
                         -1
                     } else {
                         1
                     };
-                    if f.focus == FormField::Repeat {
-                        f.cycle_repeat(delta);
-                    } else {
-                        f.cycle_calendar(delta);
+                    match f.focus {
+                        FormField::Repeat => f.cycle_repeat(delta),
+                        FormField::Reminder => f.cycle_reminder(delta),
+                        FormField::Color => f.cycle_color(delta),
+                        _ => f.cycle_calendar(delta),
                     }
                     Act::None
                 } else {

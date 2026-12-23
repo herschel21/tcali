@@ -112,6 +112,12 @@ impl App {
                 );
                 f.has_call = links::meeting_link(&ev).map(|m| m.label);
                 f.set_guests(ev.guest_emails());
+                f.location = TextInput::new(ev.location.as_deref().unwrap_or(""));
+                f.orig_location = f.location.value.clone();
+                f.reminder = ev.reminder();
+                f.orig_reminder = f.reminder;
+                f.color = ev.color_id.clone();
+                f.orig_color = f.color.clone();
                 let status = match series {
                     Some(series_id) => {
                         let day = f.parsed_start().map_or(f.anchor, |s| s.date());
