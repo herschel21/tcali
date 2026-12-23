@@ -587,6 +587,11 @@ impl App {
 
     /// The open week's days, Monday first, each with its events (all-day
     /// first, then timed by start).
+    /// Day `d`'s events, as the day view lists them.
+    pub fn rows_on(&self, d: NaiveDate) -> Vec<&Row> {
+        Self::day_rows(&self.visible(), d)
+    }
+
     pub fn week_days(&self) -> Vec<(NaiveDate, Vec<&Row>)> {
         let visible = self.visible();
         let first = self.week_start();

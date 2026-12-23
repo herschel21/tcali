@@ -34,6 +34,7 @@ mod rooms;
 mod search_series;
 mod special;
 mod status;
+mod ui_panels;
 mod ux;
 mod week;
 mod zones;

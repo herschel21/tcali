@@ -161,6 +161,18 @@ and delete them afterwards.
 - [ ] `e` → remove every guest → save → web UI: no guest list at all
 - [ ] A team calendar event with a guest: you are not added as a guest
 
+### Main screen
+- [ ] Rows show the call, your answer on invitations, the room or place and
+      the guest count; "in 25 min" / "ends in 10 min" at the right; narrow
+      terminal drops place, then guests
+- [ ] "Up next" card under the month calendar: now / next, countdown,
+      "J joins" only within 10 minutes of a call
+- [ ] A short day shows the next day's events under it
+- [ ] Week strip bars match how busy each day is (declined and Free events
+      don't count)
+- [ ] 130+ columns: details panel beside the list follows `j`/`k`
+- [ ] New-event form: "Reminder … Colour ● ‹ … ›" fits on one line
+
 ### Safety
 - [ ] No duplicate events after create → edit → refresh cycles
 - [ ] Existing personal events unchanged (spot-check a few in the web UI)
