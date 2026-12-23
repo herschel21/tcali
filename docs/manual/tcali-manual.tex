@@ -226,8 +226,7 @@ your events and sign-in stay between your machine and Google
 \subsection{What you need}
 
 \begin{itemize}
-  \item \textbf{Linux or macOS.} TCALI is built and tested on both; Windows
-        is not tested.
+  \item \textbf{Linux.} TCALI is built and tested on Linux only, for now.
   \item \textbf{A terminal} at least 80 columns by 24 lines, with UTF-8 and a
         font that has box-drawing characters (any modern terminal does).
         True-colour support makes calendar colours show properly.
@@ -284,7 +283,7 @@ terminal.
 
 \subsection{Or: build it with Rust}\label{sec:build}
 
-On a Mac or other systems (Linux on ARM, \ldots), or to get the very
+On Linux on ARM, or to get the very
 latest code, build TCALI yourself. It is written in Rust; if you don't have
 Rust yet, install it with \emph{rustup}, the official installer:
 
@@ -338,18 +337,9 @@ TCALI keeps a few small files in one folder, the \emph{app folder}: your
 sign-in key, your sign-in token, your calendar choices, settings, and the
 saved copy of your events (all listed in section~\ref{sec:files}).
 
-It is the usual place for an app's settings, and TCALI creates it the first
-time it runs:
-
-\begin{center}\small
-\begin{tabular}{@{}ll@{}}
-\toprule
-\textbf{System} & \textbf{App folder} \\ \midrule
-Linux & \file{\string~/.config/tcali} \\
-macOS & \file{\string~/Library/Application Support/tcali} \\
-\bottomrule
-\end{tabular}
-\end{center}
+It is the usual place for an app's settings,
+\file{\string~/.config/tcali} (or \file{\$XDG\_CONFIG\_HOME/tcali} if you
+set that), and TCALI creates it the first time it runs.
 
 To see where it is, run:
 
@@ -990,8 +980,7 @@ Check that \texttt{remind\_minutes} isn't \texttt{0}. Reminders only appear
 while TCALI is running.
 
 \problem{\key{y} doesn't copy the link}
-TCALI uses \texttt{wl-copy} or \texttt{xclip} on Linux and \texttt{pbcopy} on
-macOS. Without them it asks the terminal to copy; not every terminal allows
+TCALI uses \texttt{wl-copy}, \texttt{xclip} or \texttt{xsel}. Without them it asks the terminal to copy; not every terminal allows
 that. Install \texttt{wl-clipboard} or \texttt{xclip}.
 
 \problem{The form doesn't fit on screen}

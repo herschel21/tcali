@@ -20,8 +20,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Linux only for now: macOS runners can queue for a long time. Mac users
-  # build with Rust (cargo install); CI can test macOS by hand.
+  # TCALI supports Linux only for now.
   test:
     name: Tests
     runs-on: ubuntu-latest

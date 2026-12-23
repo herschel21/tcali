@@ -1,7 +1,7 @@
 # Checks every push to main (and pull requests): formatting, clippy, the
 # tests on Linux in several timezones, and the oldest Rust TCALI supports.
-# Started by hand (Actions → CI → Run workflow), it also tests on macOS. The tests never contact Google (a fake backend and a local mock
-# server), so no secrets are needed.
+# The tests never contact Google (a fake backend and a local mock server),
+# so no secrets are needed.
 name: CI
 
 on:
@@ -35,13 +35,8 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
 
   test:
-    name: Tests (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS runs only when started by hand: see the macos job.
-        os: [ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    name: Tests
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -49,25 +44,6 @@ jobs:
       - run: cargo test --locked --no-run
       # Dates and times must not depend on where you are: run everything in
       # timezones from UTC−8 to UTC+14.
-      - name: Tests in four timezones
-        shell: bash
-        run: |
-          set -euo pipefail
-          for tz in UTC Asia/Kolkata America/Los_Angeles Pacific/Kiritimati; do
-            echo "::group::TZ=$tz"
-            TZ="$tz" cargo test --locked
-            echo "::endgroup::"
-          done
-
-  macos:
-    name: Tests (macOS, started by hand)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --no-run
       - name: Tests in four timezones
         shell: bash
         run: |
