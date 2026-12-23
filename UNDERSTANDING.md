@@ -27,9 +27,10 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   `tcali-cli`), and runs
   `gh release create` with SHA256SUMS.txt and the notes file. Started by
   hand (workflow_dispatch), it's a dry run: everything but publishing; the
-  archives are artifacts of the run. To release: bump the version in
-  Cargo.toml and `\tcaliversion` in the manual, write the notes, commit,
-  update `public`, push both, then push the tag: GitHub gets
+  archives are artifacts of the run. To release: on a branch
+  `release/X.Y.Z`, bump the version in Cargo.toml and `\tcaliversion` in
+  the manual, write `docs/releases/vX.Y.Z.md`, open a PR and merge it,
+  sync `public` and main, run the dry run, then push the tag: GitHub gets
   `git push github <public sha>:refs/tags/vX.Y.Z` (a lightweight tag, so no
   tagger name or email); origin gets the same name on main's commit.
 - The app folder (`credentials.json`, `token.json`, `calendars.json`,
@@ -376,14 +377,15 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   `{useDefault: false, overrides: []}` = none; overrides are
   `{method: popup|email, minutes}`. PATCHing back to the default sends
   `overrides: null`, since Google refuses `useDefault` with overrides.
-  (Not yet checked live.)
-- `colorId: null` in a PATCH goes back to the calendar's colour (not yet
-  checked live).
+  (Checked live, 2026-12.)
+- `colorId: null` in a PATCH goes back to the calendar's colour (checked
+  live, 2026-12).
 - Rooms: `attendees[].resource: true`, address
   `…@resource.calendar.google.com`, `displayName` = the room's name. The
   room answers by itself (`responseStatus`). freeBusy works on room
   addresses for normal users; listing rooms (`admin/directory/v1/customer/
-  my_customer/resources/calendars`) needs an admin. (Not yet checked live.)
+  my_customer/resources/calendars`) needs an admin. (Booking, free/busy
+  marks and the room's answer checked live, 2026-12.)
 - A series' `UNTIL` must be UTC (`…Z`) for timed events (RFC 5545, when
   `DTSTART` has a zone), a date for all-day ones; `COUNT` and `UNTIL` can't
   both be set.
