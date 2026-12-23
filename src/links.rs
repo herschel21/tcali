@@ -43,7 +43,22 @@ pub fn provider(url: &str) -> Option<&'static str> {
 /// Only plain web links are ever opened (event text comes from other
 /// people's invites; never hand `file:`, custom schemes, etc. to the OS).
 pub fn is_web_url(url: &str) -> bool {
-    matches!(url::Url::parse(url), Ok(u) if matches!(u.scheme(), "http" | "https"))
+    web_url(url).is_some()
+}
+
+/// `url` as the URL parser writes it back, if it is a plain web link:
+/// percent-encoded, with no control characters, spaces or quotes left in
+/// it. This form, never the text as typed in the invite, is what is shown,
+/// copied and handed to the browser.
+pub fn web_url(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    matches!(u.scheme(), "http" | "https").then(|| u.to_string())
+}
+
+/// The host a link really goes to (`zoom.us`), for showing next to a name
+/// the invite chose.
+fn host(url: &str) -> Option<String> {
+    url::Url::parse(url).ok()?.host_str().map(str::to_string)
 }
 
 /// All http(s) URLs in free text or HTML, in order, without duplicates.
@@ -67,8 +82,10 @@ pub fn extract_urls(text: &str) -> Vec<String> {
                 break;
             }
         }
-        if is_web_url(candidate) && !out.iter().any(|u| u == candidate) {
-            out.push(candidate.to_string());
+        if let Some(url) = web_url(candidate)
+            && !out.contains(&url)
+        {
+            out.push(url);
         }
         rest = &tail[end.max(1)..];
     }
@@ -84,27 +101,44 @@ fn find_url_start(s: &str) -> Option<usize> {
 }
 
 /// The link to join the event's call, if it has one.
+///
+/// A known provider is named from the link's real host. Otherwise the
+/// name the event gives (an add-on's, which whoever sent the invite
+/// controls) is shown with the host, so "Google Meet" pointing anywhere
+/// else reads "Google Meet · elsewhere.example".
 pub fn meeting_link(ev: &Event) -> Option<MeetingLink> {
     if let Some(cd) = &ev.conference_data
-        && let Some(ep) = cd
+        && let Some(url) = cd
             .entry_points
             .iter()
-            .find(|e| e.kind == "video" && is_web_url(&e.uri))
+            .filter(|e| e.kind == "video")
+            .find_map(|e| web_url(&e.uri))
     {
-        let label = provider(&ep.uri)
-            .map(str::to_string)
-            .or_else(|| cd.solution.as_ref().and_then(|s| s.name.clone()))
-            .unwrap_or_else(|| "Video call".into());
-        return Some(MeetingLink {
-            label,
-            url: ep.uri.clone(),
-        });
+        let label = match provider(&url) {
+            Some(p) => p.to_string(),
+            None => {
+                let name = cd
+                    .solution
+                    .as_ref()
+                    .and_then(|s| s.name.as_deref())
+                    .map(printable)
+                    .filter(|n| !n.trim().is_empty())
+                    .unwrap_or_else(|| "Video call".into());
+                match host(&url) {
+                    Some(h) => format!("{} · {h}", name.trim()),
+                    None => name,
+                }
+            }
+        };
+        return Some(MeetingLink { label, url });
     }
-    if let Some(url) = ev.hangout_link.as_deref().filter(|u| is_web_url(u)) {
-        return Some(MeetingLink {
-            label: "Meet".into(),
-            url: url.to_string(),
-        });
+    if let Some(url) = ev.hangout_link.as_deref().and_then(web_url) {
+        // Google sets this field itself; still, name it from its host.
+        let label = match provider(&url) {
+            Some(p) => p.to_string(),
+            None => format!("Meet · {}", host(&url).unwrap_or_default()),
+        };
+        return Some(MeetingLink { label, url });
     }
     for text in [ev.location.as_deref(), ev.description.as_deref()]
         .into_iter()
@@ -322,8 +356,70 @@ mod tests {
             }),
             ..Default::default()
         };
-        assert_eq!(meeting_link(&ev).unwrap().label, "Acme Rooms");
+        assert_eq!(
+            meeting_link(&ev).unwrap().label,
+            "Acme Rooms · acme.example"
+        );
         assert!(meeting_link(&Event::default()).is_none());
+    }
+
+    #[test]
+    fn an_invite_cannot_dress_a_link_up_as_a_known_call() {
+        let call = |uri: &str, name: &str| Event {
+            conference_data: Some(ConferenceData {
+                entry_points: vec![ep("video", uri)],
+                solution: Some(ConferenceSolution {
+                    name: Some(name.into()),
+                }),
+            }),
+            ..Default::default()
+        };
+        // The add-on's name, with where the link really goes.
+        let m = meeting_link(&call("https://evil.example/join", "Google Meet")).unwrap();
+        assert_eq!(m.label, "Google Meet · evil.example");
+        // A lookalike host is not Zoom.
+        let m = meeting_link(&call("https://zoom.us.evil.example/j/1", "Zoom")).unwrap();
+        assert_eq!(m.label, "Zoom · zoom.us.evil.example");
+        // A name with no text, or escape codes, still shows the host.
+        let m = meeting_link(&call("https://x.example/", "\u{202E}\x1b[8m ")).unwrap();
+        assert_eq!(m.label, "[8m · x.example");
+        let m = meeting_link(&call("https://x.example/", "  ")).unwrap();
+        assert_eq!(m.label, "Video call · x.example");
+        // A real Meet link keeps its plain name whatever the add-on says.
+        let m = meeting_link(&call("https://meet.google.com/abc", "Totally Zoom")).unwrap();
+        assert_eq!(m.label, "Meet");
+        // A hangoutLink that isn't Meet says where it goes.
+        let ev = Event {
+            hangout_link: Some("https://evil.example/".into()),
+            ..Default::default()
+        };
+        assert_eq!(meeting_link(&ev).unwrap().label, "Meet · evil.example");
+    }
+
+    #[test]
+    fn links_are_handed_on_in_their_normal_form() {
+        // Control characters and spaces in an invite's link never reach the
+        // browser, the clipboard or the screen as typed.
+        let m = meeting_link(&Event {
+            conference_data: Some(ConferenceData {
+                entry_points: vec![ep("video", "https://zoom.us/j/1\x1b[8m?pwd=a b")],
+                solution: None,
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(m.url, "https://zoom.us/j/1%1B[8m?pwd=a%20b");
+        assert!(!m.url.chars().any(|c| c.is_control() || c == ' '));
+        assert_eq!(
+            extract_urls("see https://Zoom.US/j/2\x07x and https://zoom.us/j/2\x07x"),
+            ["https://zoom.us/j/2%07x"],
+            "one link, written one way"
+        );
+        assert_eq!(
+            web_url("https://example.com"),
+            Some("https://example.com/".into())
+        );
+        assert_eq!(web_url("file:///etc/passwd"), None);
     }
 
     #[test]

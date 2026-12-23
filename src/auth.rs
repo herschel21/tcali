@@ -17,7 +17,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-pub const SCOPES: &[&str] = &["https://www.googleapis.com/auth/calendar"];
+/// Only what TCALI uses, not full control of your calendars (`…/calendar`
+/// can also change who a calendar is shared with and delete whole
+/// calendars):
+/// * `calendar.events`: see, create, change and delete events on your
+///   calendars (RSVPs, quick add and search included);
+/// * `calendar.calendarlist.readonly`: list your calendars;
+/// * `calendar.freebusy`, `calendar.events.freebusy`: when you, and the
+///   people and rooms whose calendars you can see, are busy (free time).
+///
+/// A token from before this (full `…/calendar`) keeps working; signing in
+/// again asks only for these.
+pub const SCOPES: &[&str] = &[
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    "https://www.googleapis.com/auth/calendar.freebusy",
+    "https://www.googleapis.com/auth/calendar.events.freebusy",
+];
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const DEFAULT_AUTH_URI: &str = "https://accounts.google.com/o/oauth2/auth";
 /// The only sign-in pages TCALI opens: Google's. `credentials.json` and
@@ -466,6 +482,17 @@ struct TokenResponse {
     expires_in: Option<i64>,
     #[serde(default)]
     refresh_token: Option<String>,
+    /// What was granted, space-separated (people can untick some).
+    #[serde(default)]
+    scope: Option<String>,
+}
+
+/// The scopes Google granted, or the ones asked for if it doesn't say.
+fn granted_scopes(scope: Option<&str>) -> Vec<String> {
+    match scope {
+        Some(s) if !s.trim().is_empty() => s.split_whitespace().map(str::to_string).collect(),
+        _ => SCOPES.iter().map(|s| s.to_string()).collect(),
+    }
 }
 
 fn refresh(
@@ -607,7 +634,7 @@ fn browser_flow(
         token_uri: cfg.token_uri.clone(),
         client_id: cfg.client_id.clone(),
         client_secret: cfg.client_secret.clone(),
-        scopes: SCOPES.iter().map(|s| s.to_string()).collect(),
+        scopes: granted_scopes(parsed.scope.as_deref()),
         expiry: None,
         extra: Map::new(),
     };
@@ -966,6 +993,26 @@ mod tests {
             _ => panic!("refused"),
         }
         assert!(listener.accept().is_err(), "nothing connected");
+    }
+
+    #[test]
+    fn asks_only_for_what_tcali_uses() {
+        // Never full control (sharing, deleting calendars) again.
+        assert!(!SCOPES.contains(&"https://www.googleapis.com/auth/calendar"));
+        for s in SCOPES {
+            assert!(
+                s.starts_with("https://www.googleapis.com/auth/calendar."),
+                "{s}"
+            );
+            assert!(!s.contains("acls") && !s.ends_with(".calendars"), "{s}");
+        }
+        // What Google says it granted is what is saved.
+        assert_eq!(
+            granted_scopes(Some("https://www.googleapis.com/auth/calendar.events  x")),
+            ["https://www.googleapis.com/auth/calendar.events", "x"]
+        );
+        assert_eq!(granted_scopes(None).len(), SCOPES.len());
+        assert_eq!(granted_scopes(Some(" ")).len(), SCOPES.len());
     }
 
     #[test]

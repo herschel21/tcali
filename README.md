@@ -226,6 +226,8 @@ TCALI connects only to Google, and everything it keeps stays in its folder on yo
 | `cache.json` | a saved copy of your events (plus the past year's guest lists and the meeting rooms it has seen, for picking them by name), so TCALI opens instantly and works offline |
 | `calendars.json`, `settings.toml` | your choices |
 
+TCALI asks Google only for what it uses: your events, the list of your calendars, and when people and rooms are free. It can't change who your calendars are shared with or delete whole calendars.
+
 Only your user account can read your sign-in and saved events. To withdraw access at any time, remove TCALI at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) and delete `token.json`.
 
 ## Something not working?
