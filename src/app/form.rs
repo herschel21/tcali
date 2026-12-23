@@ -631,6 +631,7 @@ impl FormState {
             color: (self.color != self.orig_color).then(|| self.color.clone()),
             room: self.room_changed().then(|| self.room.clone()),
             kind: self.kind,
+            me: None,
         };
         if self.kind.is_special() {
             if !self.kind_choosable() && self.editing.is_none() {
@@ -918,12 +919,18 @@ impl App {
     }
 
     pub(super) fn save_form(&mut self) {
+        let (me, primary) = (self.my_email(), self.primary_id());
         let Some(Modal::Form(f)) = &mut self.modal else {
             return;
         };
         match f.validate() {
             Err(msg) => f.error = msg,
-            Ok(payload) => {
+            Ok(mut payload) => {
+                // On your main calendar you are the organizer (elsewhere,
+                // that calendar is).
+                if payload.calendar == primary {
+                    payload.me = me;
+                }
                 let id = f.editing.clone();
                 let series = f.series.clone();
                 self.modal = None;

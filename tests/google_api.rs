@@ -776,6 +776,76 @@ fn special_events_are_created_and_their_place_edited() {
 }
 
 #[test]
+fn you_are_listed_as_organizer_with_your_guests() {
+    let mock = Mock::start();
+    seed(&mock);
+    let (mut g, _) = client(&mock, "organizer");
+    g.list_calendars().unwrap();
+    mock.take_log();
+    let mut p = payload("Sync", false);
+    p.guests = Some(vec!["b@example.com".into()]);
+    p.me = Some("me@example.com".into());
+    let ev = g.create_event(&p).unwrap();
+    assert_eq!(
+        mock.take_log()[0].json()["attendees"],
+        json!([
+            {"email": "me@example.com", "responseStatus": "accepted"},
+            {"email": "b@example.com"},
+        ])
+    );
+
+    // An event you organize that has no guests yet: adding one adds you.
+    {
+        let mut st = mock.st();
+        let list = st.events.get_mut("me@example.com").unwrap();
+        let e = list.iter_mut().find(|e| e["id"] == ev.id.as_str()).unwrap();
+        e["attendees"] = json!([]);
+        e["organizer"] = json!({"email": "me@example.com", "self": true});
+    }
+    p.me = None; // edits go by Google's organizer
+    p.guests = Some(vec!["c@example.com".into()]);
+    g.update_event("me@example.com", &ev.id, &p).unwrap();
+    let log = mock.take_log();
+    assert_eq!(
+        log.last().unwrap().json()["attendees"],
+        json!([
+            {"email": "me@example.com", "responseStatus": "accepted"},
+            {"email": "c@example.com"},
+        ])
+    );
+    // Every guest removed: you go too, as on Google's page.
+    {
+        let mut st = mock.st();
+        let list = st.events.get_mut("me@example.com").unwrap();
+        let e = list.iter_mut().find(|e| e["id"] == ev.id.as_str()).unwrap();
+        e["attendees"] = json!([
+            {"email": "me@example.com", "self": true, "organizer": true, "responseStatus": "accepted"},
+            {"email": "c@example.com"},
+        ]);
+    }
+    p.guests = Some(vec![]);
+    g.update_event("me@example.com", &ev.id, &p).unwrap();
+    let log = mock.take_log();
+    assert_eq!(log.last().unwrap().json()["attendees"], json!([]));
+
+    // Someone else's event: adding a guest doesn't add you.
+    {
+        let mut st = mock.st();
+        let list = st.events.get_mut("me@example.com").unwrap();
+        let e = list.iter_mut().find(|e| e["id"] == ev.id.as_str()).unwrap();
+        e["attendees"] = json!([]);
+        e["organizer"] = json!({"email": "boss@example.com"});
+    }
+    p.guests = Some(vec!["c@example.com".into()]);
+    g.update_event("me@example.com", &ev.id, &p).unwrap();
+    let log = mock.take_log();
+    assert_eq!(
+        log.last().unwrap().json()["attendees"],
+        json!([{"email": "c@example.com"}])
+    );
+}
+
+#[test]
 fn optional_guests_are_marked_and_unmarked() {
     let mock = Mock::start();
     seed(&mock);
