@@ -198,10 +198,13 @@ impl App {
     /// Desktop reminder for each timed event starting within `remind_mins`
     /// (once per event and start time; not for declined events).
     pub(super) fn send_reminders(&mut self) {
-        if self.remind_mins <= 0 {
+        // Kept within a day whatever set it (a huge lead time would
+        // overflow the date arithmetic and crash the app).
+        let mins = self.remind_mins.min(crate::settings::MAX_REMIND_MINUTES);
+        if mins <= 0 {
             return;
         }
-        let horizon = self.now + Duration::minutes(self.remind_mins);
+        let horizon = self.now + Duration::minutes(mins);
         let due: Vec<Row> = self
             .my_rows()
             .into_iter()

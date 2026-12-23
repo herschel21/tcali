@@ -203,17 +203,33 @@ pub fn other_links(ev: &Event) -> Vec<String> {
 pub fn printable(s: &str) -> String {
     s.chars()
         .filter_map(|c| match c {
-            '\t' | '\n' | '\r' => Some(' '),
-            c if c.is_control() || is_bidi_control(c) => None,
+            '\t' | '\n' | '\r' | '\u{2028}' | '\u{2029}' => Some(' '),
+            c if c.is_control() || is_invisible_control(c) => None,
             c => Some(c),
         })
         .collect()
 }
 
-/// Unicode direction marks and overrides (U+061C, U+200E/F, U+202A–U+202E,
-/// U+2066–U+2069).
-fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+/// Invisible characters an invite can use to make text look like something
+/// else: Unicode direction marks and overrides (U+061C, U+200E/F,
+/// U+202A–U+202E, U+2066–U+2069), zero-width space and word joiner (U+200B,
+/// U+2060), the byte-order mark (U+FEFF) and the line / paragraph
+/// separators (U+2028/9). Not the zero-width joiners (U+200C/D): emoji and
+/// several scripts need them.
+pub fn is_invisible_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'
+            | '\u{200B}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
 
 fn decode_entities(s: &str) -> String {
@@ -451,7 +467,10 @@ mod tests {
         assert!(out.contains("Standup") && out.contains("Join"), "{out:?}");
         // Right-to-left override: "exe.pdf" would display as "fdp.exe".
         assert_eq!(printable("report\u{202E}fdp.exe"), "reportfdp.exe");
-        assert_eq!(printable("a\tb\nc"), "a b c");
+        assert_eq!(printable("a\tb\nc\u{2028}d"), "a b c d");
+        assert_eq!(printable("zero\u{200B}width\u{FEFF}"), "zerowidth");
+        // Joiners stay: they hold emoji and scripts together.
+        assert_eq!(printable("👩\u{200D}💻"), "👩\u{200D}💻");
         assert_eq!(
             printable("Café · 10:00 – 11:00 🎉"),
             "Café · 10:00 – 11:00 🎉"

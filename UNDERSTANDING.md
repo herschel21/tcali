@@ -69,7 +69,11 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   request without our `state`; every file TCALI writes goes through
   `auth::write_private` (0600, random `O_EXCL` temp, rename); event text
   printed outside ratatui goes through `links::printable`; notification
-  bodies are markup-escaped in `system::notify_args`.
+  bodies are markup-escaped in `system::notify_args`; every frame ends
+  with `ui::scrub`, which takes `links::is_invisible_control` characters
+  (bidi overrides, zero-width, separators) out of the screen cells only
+  (ratatui drops control characters but keeps these; event data is not
+  changed, so RTL text round-trips to Google).
 
 ## File map
 
@@ -169,8 +173,11 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   covered day (cap 366).
 - **Reminders:** `tick` → `send_reminders()`: timed, not declined, start in
   `(now, now + remind_mins]`, once per `(id, start)` (survives reloads) →
-  `Effect::Notify` + a status line. `remind_mins` from `TCALI_REMIND_MINS`
-  (default 5, 0 = off).
+  `Effect::Notify` + a status line. `remind_mins` from `remind_minutes` /
+  `TCALI_REMIND_MINS` (default 5, 0 = off), both through
+  `settings::parse_remind_minutes` (0–1440; a bad env value is ignored with
+  a notice), and clamped to 1440 again in `send_reminders` (a huge value
+  overflowed chrono and crashed the UI).
 - **Declined** (`attendees[self].responseStatus == "declined"` →
   `Row::declined`): struck through; excluded from `next_call`,
   `later_call`, `ambient`, reminders.

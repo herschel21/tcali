@@ -303,3 +303,33 @@ fn help_lines_fit_80_columns() {
         }
     }
 }
+
+#[test]
+fn invisible_characters_in_an_invite_never_reach_the_screen() {
+    // A right-to-left override makes "report\u{202E}fdp.exe" show as
+    // "reportexe.pdf" in a terminal that does bidi; zero-width and
+    // separator characters hide or break text.
+    let mut ev = timed("x", "report\u{202E}fdp.exe", today(), (9, 0), (10, 0));
+    ev.description = Some("Agenda\u{200B}\u{2066} item\u{2028}two\u{FEFF}".into());
+    ev.location = Some("\u{202D}Room 4".into());
+    let mut app = new_app();
+    app.populate(&[ev]);
+    let hidden = |screen: &str| {
+        screen
+            .chars()
+            .filter(|c| tcali::links::is_invisible_control(*c))
+            .count()
+    };
+    let list = render(&app, 100, 30);
+    assert_eq!(hidden(&list), 0);
+    assert!(list.contains("reportfdp.exe"), "{list}");
+    enter(&mut app);
+    let details = render(&app, 100, 30);
+    assert_eq!(hidden(&details), 0);
+    assert!(
+        details.contains("reportfdp.exe") && details.contains("Room 4"),
+        "{details}"
+    );
+    // Only the screen is cleaned: the event keeps its text for Google.
+    assert!(summaries(&app)[0].contains('\u{202E}'));
+}

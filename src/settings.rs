@@ -40,6 +40,19 @@ pub struct Settings {
 /// Longest agenda allowed (it loads every month it touches).
 pub const MAX_AGENDA_DAYS: i64 = 62;
 
+/// Reminders come at most a day ahead.
+pub const MAX_REMIND_MINUTES: i64 = 24 * 60;
+
+/// Minutes before an event for its reminder, `0` (off) to a day: from
+/// `remind_minutes` in settings.toml or `TCALI_REMIND_MINS`.
+pub fn parse_remind_minutes(value: &str) -> Option<i64> {
+    value
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|m| (0..=MAX_REMIND_MINUTES).contains(m))
+}
+
 /// Read `path`. A missing file is no settings and no problems.
 pub fn load(path: &Path) -> (Settings, Vec<String>) {
     match std::fs::read_to_string(path) {
@@ -91,12 +104,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             "work_hours" => crate::app::parse_work_hours(value)
                 .map(|v| s.work_hours = Some(v))
                 .ok_or_else(|| bad("like \"9-18\"")),
-            "remind_minutes" => value
-                .parse::<i64>()
-                .ok()
-                .filter(|m| (0..=24 * 60).contains(m))
+            "remind_minutes" => parse_remind_minutes(value)
                 .map(|v| s.remind_minutes = Some(v))
-                .ok_or_else(|| bad("minutes, 0 to 1440")),
+                .ok_or_else(|| bad(&format!("minutes, 0 to {MAX_REMIND_MINUTES}"))),
             "agenda_days" => value
                 .parse::<i64>()
                 .ok()
@@ -236,6 +246,29 @@ fn parse_bool(v: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reminder_minutes_are_off_to_a_day() {
+        assert_eq!(parse_remind_minutes(" 10 "), Some(10));
+        assert_eq!(parse_remind_minutes("0"), Some(0));
+        assert_eq!(parse_remind_minutes("1440"), Some(1440));
+        for bad in [
+            "1441",
+            "-5",
+            "9223372036854775807",
+            "99999999999999999999",
+            "soon",
+            "",
+        ] {
+            assert_eq!(parse_remind_minutes(bad), None, "{bad}");
+        }
+        let (s, problems) = parse("remind_minutes = 99999999999");
+        assert_eq!(s.remind_minutes, None);
+        assert_eq!(
+            problems,
+            ["line 1: remind_minutes should be minutes, 0 to 1440"]
+        );
+    }
 
     #[test]
     fn reads_every_setting() {
