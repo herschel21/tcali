@@ -408,6 +408,9 @@ pub struct EventPayload {
     pub reminder: Option<Reminder>,
     /// Set the colour: `Some(None)` = the calendar's (`None`: leave it).
     pub color: Option<Option<String>>,
+    /// Book this room (its address), replacing any rooms on the event;
+    /// `Some(None)`: remove the rooms (`None`: leave them alone).
+    pub room: Option<Option<String>>,
 }
 
 /// How a new event repeats (the form's choices, like Google's).

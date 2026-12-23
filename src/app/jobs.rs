@@ -48,6 +48,8 @@ pub enum Job {
         from: NaiveDate,
         to: NaiveDate,
     },
+    /// When are these rooms busy on local day `day`?
+    RoomBusy { ids: Vec<String>, day: NaiveDate },
     /// Search these calendars over the local dates `[from, to)`.
     Search {
         cals: Vec<String>,
@@ -123,6 +125,11 @@ pub enum JobResult {
     },
     /// Events with their guests (see [`Job::LoadPeople`]).
     PeopleLoaded(Result<Vec<Event>, ApiError>),
+    RoomBusy {
+        day: NaiveDate,
+        ids: Vec<String>,
+        result: Result<Vec<Availability>, ApiError>,
+    },
     /// The job panicked; the worker survived.
     Crashed(String),
 }
@@ -203,6 +210,11 @@ pub fn execute(backend: &mut dyn CalendarBackend, job: Job) -> JobResult {
         Job::FreeBusy { ids, from, to } => {
             let result = backend.free_busy(&ids, local_midnight_utc(from), local_midnight_utc(to));
             JobResult::FreeBusy { ids, result }
+        }
+        Job::RoomBusy { ids, day } => {
+            let next = day + Duration::days(1);
+            let result = backend.free_busy(&ids, local_midnight_utc(day), local_midnight_utc(next));
+            JobResult::RoomBusy { day, ids, result }
         }
         Job::Search {
             cals,

@@ -10,7 +10,11 @@ impl App {
             return;
         }
         match self.modal {
-            Some(Modal::Form(_)) => return self.form_key(key),
+            Some(Modal::Form(_)) => {
+                self.form_key(key);
+                // A room picked or offered: is it free then?
+                return self.ask_room_busy();
+            }
             Some(Modal::ConfirmDelete(_)) => return self.confirm_key(key),
             Some(Modal::Details(_)) => return self.details_key(key),
             Some(Modal::Help(_)) => return self.help_key(key),

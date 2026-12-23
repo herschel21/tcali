@@ -10,6 +10,7 @@ impl App {
         match result {
             JobResult::Progress(msg) => self.set_status(msg, false),
             JobResult::PeopleLoaded(result) => self.people_loaded(result),
+            JobResult::RoomBusy { day, ids, result } => self.room_busy_loaded(day, ids, result),
             JobResult::Crashed(msg) => {
                 // A crashed load must not leave anything stuck as "loading".
                 self.loading.clear();
@@ -118,6 +119,9 @@ impl App {
                 f.orig_reminder = f.reminder;
                 f.color = ev.color_id.clone();
                 f.orig_color = f.color.clone();
+                let rooms = self.event_rooms(&ev);
+                f.set_rooms(&rooms);
+                f.orig_span = f.parsed_start().zip(f.parsed_end());
                 let status = match series {
                     Some(series_id) => {
                         let day = f.parsed_start().map_or(f.anchor, |s| s.date());
@@ -133,6 +137,7 @@ impl App {
                 };
                 self.modal = Some(Modal::Form(f));
                 self.set_status(status, false);
+                self.ask_room_busy();
             }
             JobResult::Loaded { result: Err(e), .. } => self.failed("load event", &e),
             JobResult::Saved { result: Err(e), .. } => self.failed("save", &e),

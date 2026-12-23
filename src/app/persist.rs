@@ -38,6 +38,7 @@ impl App {
             .collect();
         self.rows = rows;
         self.history = c.people;
+        self.rooms = c.rooms;
         self.rebuild_people();
         self.cursor = 0;
         self.cached_at = Some(c.saved);
@@ -58,6 +59,7 @@ impl App {
                 .map(|r| (r.calendar.clone(), r.event.clone()))
                 .collect(),
             people: self.history.clone(),
+            rooms: self.rooms.clone(),
         })
     }
 }

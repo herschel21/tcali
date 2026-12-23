@@ -24,7 +24,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
 
 use crate::app::{
     App, ConfirmState, DetailsState, FREE_DAYS, Focus, FormField, FormState, FreeState, Modal,
-    PeopleInput, Phase, Scope, ScopeAction, ScopeState, SearchState, TextInput,
+    PeopleInput, Phase, RoomFree, Scope, ScopeAction, ScopeState, SearchState, TextInput,
 };
 use crate::auth::AuthState;
 use crate::links;
@@ -355,6 +355,16 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("Ctrl-S", "save"),
             ]
         }
+        (Some(Modal::Form(f)), _)
+            if f.focus == FormField::Location && !app.room_suggestions(f).is_empty() =>
+        {
+            vec![
+                ("↑/↓", "choose a room"),
+                ("Tab/Enter", "book it"),
+                ("Esc", "close list"),
+                ("Ctrl-S", "save"),
+            ]
+        }
         (Some(Modal::Form(f)), _) => {
             let mut v = vec![("Tab", "next field")];
             if matches!(f.focus, FormField::Start | FormField::End) {
@@ -370,6 +380,9 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 FormField::Reminder => v.push(("←/→", "reminder")),
                 FormField::Color => v.push(("←/→", "colour")),
                 FormField::Notify => v.push(("Space", "email guests")),
+                FormField::Location if !app.rooms.is_empty() => {
+                    v.push(("type", "a room's name to book it"))
+                }
                 FormField::Guests if f.guests.chosen.is_empty() => {
                     v.push(("type", "a name or email"))
                 }
@@ -1079,6 +1092,26 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
         rows[13],
     ));
     label(frame, "Location (optional):", rows[14]);
+    if let Some(room) = f.room.as_deref() {
+        let name = app.rooms.label(room);
+        let more = match f.extra_rooms {
+            0 => String::new(),
+            n if !f.room_changed() => format!(" +{n}"),
+            _ => String::new(),
+        };
+        let (text, style) = match app.room_free(f, room) {
+            RoomFree::Busy => (format!("⚠ room {name} is booked then"), bold().fg(WARNING)),
+            RoomFree::Free => (
+                format!("room {name}{more} ✓ free"),
+                Style::new().fg(SUCCESS),
+            ),
+            RoomFree::Unknown => (format!("room {name}{more}"), Style::new().fg(SUCCESS)),
+        };
+        frame.render_widget(
+            Paragraph::new(Line::styled(text, style)).alignment(Alignment::Right),
+            rows[14],
+        );
+    }
     cursor = cursor.or(draw_input(
         frame,
         &f.location,
@@ -1116,7 +1149,8 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
     );
 
     // The error line; when there is none, a clash warning.
-    let (msg, style) = match app.form_clash(f) {
+    let warning = app.form_room_warning(f).or_else(|| app.form_clash(f));
+    let (msg, style) = match warning {
         Some(w) if f.error.is_empty() => (w, bold().fg(WARNING)),
         _ => (f.error.clone(), bold().fg(ERROR)),
     };
@@ -1135,6 +1169,9 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
     );
     if f.focus == FormField::Guests && rows[13].height > 0 {
         draw_suggestions(frame, app, &f.guests, rows[13], area);
+    }
+    if f.focus == FormField::Location && rows[15].height > 0 {
+        draw_room_suggestions(frame, app, f, rows[15], area);
     }
     if let Some(pos) = cursor {
         frame.set_cursor_position(pos);
@@ -1287,6 +1324,63 @@ fn draw_suggestions(frame: &mut Frame, app: &App, input: &PeopleInput, field: Re
                 Span::styled(marker, main_style),
                 Span::styled(main, main_style),
                 Span::styled(detail, detail_style),
+            ])
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// Matching rooms under Location: name, and whether it is free then.
+fn draw_room_suggestions(frame: &mut Frame, app: &App, f: &FormState, field: Rect, screen: Rect) {
+    let found = app.room_suggestions(f);
+    if found.is_empty() {
+        return;
+    }
+    let height = found.len() as u16 + 2;
+    let below = field.y + 1;
+    let y = if below + height <= screen.y + screen.height {
+        below
+    } else {
+        field.y.saturating_sub(height)
+    };
+    let rect = Rect {
+        x: field.x,
+        y,
+        width: field.width,
+        height,
+    };
+    frame.render_widget(Clear, rect);
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(ACCENT))
+        .style(Style::new().bg(PANEL).fg(FG));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let pick = f.room_pick.min(found.len() - 1);
+    let lines: Vec<Line> = found
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let (state, state_fg) = match app.room_free(f, &r.email) {
+                RoomFree::Free => ("free", SUCCESS),
+                RoomFree::Busy => ("⚠ booked", WARNING),
+                RoomFree::Unknown => ("", DIM),
+            };
+            let (marker, main_style, state_style) = if i == pick {
+                ("▸ ", bold().fg(BG).bg(ACCENT), bold().fg(BG).bg(ACCENT))
+            } else {
+                ("  ", bold().fg(FG), Style::new().fg(state_fg))
+            };
+            let width = inner.width as usize;
+            let room = width.saturating_sub(2 + state.chars().count() + 1);
+            let name = ellipsize(&r.name, room);
+            let fill =
+                " ".repeat(width.saturating_sub(2 + name.chars().count() + state.chars().count()));
+            Line::from(vec![
+                Span::styled(marker, main_style),
+                Span::styled(name, main_style),
+                Span::styled(fill, main_style),
+                Span::styled(state, state_style),
             ])
         })
         .collect();
@@ -1759,6 +1853,29 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
         lines.push(Line::from(vec![
             label("Where"),
             Span::raw(loc.trim().to_string()),
+        ]));
+    }
+    let rooms: Vec<_> = ev
+        .attendees
+        .iter()
+        .filter(|a| a.resource || crate::rooms::is_room(&a.email))
+        .collect();
+    for (i, a) in rooms.iter().enumerate() {
+        let name = a
+            .display_name
+            .clone()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| app.rooms.label(&a.email));
+        let (state, color) = match a.response_status.as_str() {
+            "accepted" => ("✓ booked", SUCCESS),
+            "declined" => ("✗ declined: taken, or not allowed", ERROR),
+            "tentative" => ("? tentative", WARNING),
+            _ => ("… waiting for the room", DIM),
+        };
+        lines.push(Line::from(vec![
+            label(if i == 0 { "Room" } else { "" }),
+            Span::raw(format!("{name}  ")),
+            Span::styled(state, Style::new().fg(color)),
         ]));
     }
     let others = links::other_links(ev);

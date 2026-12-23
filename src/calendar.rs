@@ -191,6 +191,24 @@ pub fn merge_attendees(raw_event: &Value, emails: &[String]) -> Value {
     Value::Array(out)
 }
 
+/// A guest list with its rooms replaced by `room` (none when `None`).
+pub fn set_room(attendees: Value, room: Option<&str>) -> Value {
+    let is_room = |a: &Value| {
+        a.get("resource").and_then(Value::as_bool) == Some(true)
+            || a.get("email")
+                .and_then(Value::as_str)
+                .is_some_and(crate::rooms::is_room)
+    };
+    let mut list: Vec<Value> = match attendees {
+        Value::Array(v) => v.into_iter().filter(|a| !is_room(a)).collect(),
+        _ => Vec::new(),
+    };
+    if let Some(room) = room {
+        list.push(json!({ "email": room, "resource": true }));
+    }
+    Value::Array(list)
+}
+
 /// A series' rules, cut to end just before the occurrence originally
 /// starting at `from`: each `RRULE` loses its `COUNT` / `UNTIL` and gets
 /// an `UNTIL` one second (timed) or one day (all-day) earlier, in the form
@@ -337,12 +355,21 @@ pub fn event_body(p: &EventPayload, for_patch: bool) -> Result<Value, ApiError> 
         Some(None) if for_patch => body["colorId"] = Value::Null,
         _ => {}
     }
-    // New events list their guests here; an update merges them with the
-    // current list (see `merge_attendees`).
-    if let (false, Some(guests)) = (for_patch, &p.guests)
-        && !guests.is_empty()
-    {
-        body["attendees"] = guests.iter().map(|e| json!({ "email": e })).collect();
+    // New events list their guests (and room) here; an update merges them
+    // with the current list (see `merge_attendees` and `set_room`).
+    if !for_patch {
+        let mut list: Vec<Value> = p
+            .guests
+            .iter()
+            .flatten()
+            .map(|e| json!({ "email": e }))
+            .collect();
+        if let Some(Some(room)) = &p.room {
+            list.push(json!({ "email": room, "resource": true }));
+        }
+        if !list.is_empty() {
+            body["attendees"] = Value::Array(list);
+        }
     }
     if p.add_meet {
         // Google creates the Meet link asynchronously from this request
@@ -596,11 +623,18 @@ impl CalendarBackend for GoogleCalendar {
         // A new guest list is merged with a fresh copy of the current one,
         // guarded by its etag, so nobody's answer is lost or overwritten.
         let mut etag = None;
-        if let Some(guests) = &payload.guests {
+        if payload.guests.is_some() || payload.room.is_some() {
             let raw = self
                 .send(&|http, tok| http.get(&url).bearer_auth(tok))?
                 .unwrap_or(Value::Null);
-            body["attendees"] = merge_attendees(&raw, guests);
+            let mut list = match &payload.guests {
+                Some(guests) => merge_attendees(&raw, guests),
+                None => raw.get("attendees").cloned().unwrap_or(json!([])),
+            };
+            if let Some(room) = &payload.room {
+                list = set_room(list, room.as_deref());
+            }
+            body["attendees"] = list;
             etag = raw.get("etag").and_then(Value::as_str).map(str::to_string);
         }
         // Version 1 only when adding Meet: with 0 Google ignores

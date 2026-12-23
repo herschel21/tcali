@@ -29,6 +29,7 @@ mod meetings;
 mod people_settings_cache;
 mod pick_people;
 mod quick_add;
+mod rooms;
 mod search_series;
 mod status;
 mod ux;

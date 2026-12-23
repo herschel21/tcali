@@ -25,6 +25,9 @@ pub struct Cache {
     /// A year of guest lists, for picking people by name.
     #[serde(default)]
     pub people: crate::people::History,
+    /// Meeting rooms seen so far (the list only grows).
+    #[serde(default)]
+    pub rooms: crate::rooms::Rooms,
 }
 
 /// The saved copy, if there is a readable one of this version.
@@ -61,6 +64,7 @@ mod tests {
                 ..Default::default()
             }],
             people: Default::default(),
+            rooms: Default::default(),
             events: vec![(
                 "primary".into(),
                 Event {

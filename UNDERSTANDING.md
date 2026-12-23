@@ -309,6 +309,26 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   except)` = those overlapping, deduped by id; `row_clashes` gives the `⚠`
   in the list; `form_clash` the warning on the form's error line (only when
   there is no error; saving is never blocked; an edited event is excluded).
+- **Rooms** (`src/rooms.rs`, `app/rooms.rs`). Google books a room by
+  inviting it as a `resource` attendee (`…@resource.calendar.google.com`).
+  The org's room list (Admin SDK Directory API) needs admin rights, so
+  TCALI *learns* rooms into `Rooms` (only grows, sorted by name, in
+  `Cache.rooms`): from loaded events (`rebuild_people`), the guest history
+  (`people_loaded`), loaded-for-edit events (`event_rooms`), and room
+  calendars in the calendar list (`set_calendars` → `learn_rooms`). Form:
+  `FormState.room` (+ `orig_room`, `extra_rooms`, `room_pick`,
+  `room_hidden`, `orig_span`); in Location, `room_key` runs before the form
+  keys: typing matches rooms (`room_suggestions`), ↑/↓/Tab/Enter/Esc work
+  the list, picking sets `room` and the location text, emptying Location
+  drops the room. Payload `room: Option<Option<String>>` (sent only when
+  changed): create adds `{email, resource: true}` to `attendees`; update
+  re-reads the event and `calendar::set_room` replaces only its rooms
+  (guests kept; with `If-Match`). Busy: `ask_room_busy` (after each form
+  key, and when an edit/copy form opens) sends `Job::RoomBusy` per 50 rooms
+  for the form's day, at most every 5 min per day → `room_busy[day]`;
+  `room_free` ignores the event's own booking (a busy block equal to
+  `orig_span` for `orig_room`). Warnings: `form_room_warning` before
+  `form_clash`. Details list rooms with their answer.
 - **Duplicate** (`D`, list or details → `App::duplicate_event`): a *new*
   form (`editing: None`) from the row's event: title, times, description,
   location, guests, reminder, colour, same calendar when writable. A Meet
@@ -359,6 +379,11 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   (Not yet checked live.)
 - `colorId: null` in a PATCH goes back to the calendar's colour (not yet
   checked live).
+- Rooms: `attendees[].resource: true`, address
+  `…@resource.calendar.google.com`, `displayName` = the room's name. The
+  room answers by itself (`responseStatus`). freeBusy works on room
+  addresses for normal users; listing rooms (`admin/directory/v1/customer/
+  my_customer/resources/calendars`) needs an admin. (Not yet checked live.)
 - A series' `UNTIL` must be UTC (`…Z`) for timed events (RFC 5545, when
   `DTSTART` has a zone), a date for all-day ones; `COUNT` and `UNTIL` can't
   both be set.

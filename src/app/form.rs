@@ -104,6 +104,18 @@ pub struct FormState {
     /// Event colour (`colorId`); `None`: the calendar's colour.
     pub color: Option<String>,
     pub orig_color: Option<String>,
+    /// The room to book (its address), picked in Location.
+    pub room: Option<String>,
+    /// The first room on the event as loaded.
+    pub orig_room: Option<String>,
+    /// More rooms on the loaded event (kept unless the room is changed).
+    pub extra_rooms: usize,
+    /// Highlighted room suggestion; Esc hides the list until you type.
+    pub room_pick: usize,
+    pub room_hidden: bool,
+    /// The event's time as loaded: its own booking doesn't make its room
+    /// look busy.
+    pub orig_span: Option<(NaiveDateTime, NaiveDateTime)>,
 }
 
 /// The colours to choose from: the calendar's, then Google's 11.
@@ -159,6 +171,12 @@ impl FormState {
             orig_reminder: Some(Reminder::Default),
             color: None,
             orig_color: None,
+            room: None,
+            orig_room: None,
+            extra_rooms: 0,
+            room_pick: 0,
+            room_hidden: false,
+            orig_span: None,
         };
         // Read the initial values against themselves.
         let canon = |t: &str| model::parse_event_time(t, all_day);
@@ -196,6 +214,19 @@ impl FormState {
             FormField::Description => Some(&mut self.description),
             _ => None,
         }
+    }
+
+    /// Fill in the rooms of a loaded event (the first is shown).
+    pub fn set_rooms(&mut self, rooms: &[String]) {
+        self.room = rooms.first().cloned();
+        self.orig_room = self.room.clone();
+        self.extra_rooms = rooms.len().saturating_sub(1);
+    }
+
+    /// The room was changed (or removed) in the form.
+    pub fn room_changed(&self) -> bool {
+        let low = |r: &Option<String>| r.as_ref().map(|e| e.to_ascii_lowercase());
+        low(&self.room) != low(&self.orig_room)
     }
 
     /// Fill in an existing event's guests (an edit emails nobody unless
@@ -496,6 +527,7 @@ impl FormState {
                 .filter(|l| *l != self.orig_location.trim()),
             reminder: self.reminder.filter(|r| Some(*r) != self.orig_reminder),
             color: (self.color != self.orig_color).then(|| self.color.clone()),
+            room: self.room_changed().then(|| self.room.clone()),
         })
     }
 
@@ -575,6 +607,12 @@ impl App {
             None,
             Cancel,
             Save,
+        }
+        let Some(Modal::Form(f)) = &mut self.modal else {
+            return;
+        };
+        if f.focus == FormField::Location && self.room_key(key) {
+            return;
         }
         let Some(Modal::Form(f)) = &mut self.modal else {
             return;

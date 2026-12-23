@@ -738,6 +738,61 @@ fn guests_are_invited_and_merged_without_losing_answers() {
 }
 
 #[test]
+fn a_room_is_booked_changed_and_removed() {
+    const A: &str = "c_a@resource.calendar.google.com";
+    const B: &str = "c_b@resource.calendar.google.com";
+    let mock = Mock::start();
+    seed(&mock);
+    let (mut g, _) = client(&mock, "rooms");
+    g.list_calendars().unwrap();
+    mock.take_log();
+
+    // A new event with a guest and room A.
+    let mut p = payload("Review", false);
+    p.guests = Some(vec!["sam@example.com".into()]);
+    p.room = Some(Some(A.into()));
+    let ev = g.create_event(&p).unwrap();
+    let log = mock.take_log();
+    assert_eq!(
+        log[0].json()["attendees"],
+        json!([{"email": "sam@example.com"}, {"email": A, "resource": true}])
+    );
+
+    // Room A accepts and Sam says yes; then room B instead: Sam and his
+    // answer stay, guests untouched.
+    {
+        let mut st = mock.st();
+        let list = st.events.get_mut("me@example.com").unwrap();
+        let e = list.iter_mut().find(|e| e["id"] == ev.id.as_str()).unwrap();
+        e["attendees"][0]["responseStatus"] = json!("accepted");
+        e["attendees"][1]["responseStatus"] = json!("accepted");
+    }
+    let mut p = payload("Review", false);
+    p.room = Some(Some(B.into()));
+    g.update_event("me@example.com", &ev.id, &p).unwrap();
+    let log = mock.take_log();
+    let methods: Vec<&str> = log.iter().map(|r| r.method.as_str()).collect();
+    assert_eq!(methods, ["GET", "PATCH"]);
+    assert_eq!(
+        log[1].json()["attendees"],
+        json!([
+            {"email": "sam@example.com", "responseStatus": "accepted"},
+            {"email": B, "resource": true},
+        ])
+    );
+
+    // No room any more.
+    let mut p = payload("Review", false);
+    p.room = Some(None);
+    g.update_event("me@example.com", &ev.id, &p).unwrap();
+    let log = mock.take_log();
+    assert_eq!(
+        log[1].json()["attendees"],
+        json!([{"email": "sam@example.com", "responseStatus": "accepted"}])
+    );
+}
+
+#[test]
 fn ending_a_series_cuts_its_rule_or_deletes_it() {
     let mock = Mock::start();
     seed(&mock);

@@ -46,6 +46,7 @@ impl App {
             .meetings
             .iter()
             .filter(|m| !seen.contains(m.id.as_str()));
+        self.rooms.learn_from(self.rows.iter().map(|r| &r.event));
         self.people = People::build(
             loaded.iter().chain(past),
             self.my_email(),
@@ -81,6 +82,7 @@ impl App {
     /// The guest history arrived (a failure just waits for tomorrow).
     pub(super) fn people_loaded(&mut self, result: Result<Vec<Event>, ApiError>) {
         let Ok(events) = result else { return };
+        self.learn_rooms(&events);
         let mut seen = HashSet::new();
         let meetings = events
             .iter()
