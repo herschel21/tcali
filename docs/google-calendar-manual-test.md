@@ -40,6 +40,11 @@ and delete them afterwards.
 - [ ] After the first run, `ls -l token.json` shows `-rw-------`
 - [ ] Move `token.json` away, restart → browser opens, sign in → browser page
       says "TCALI is signed in…", app loads events, Connected
+- [ ] The consent page asks only to see and edit events, see your calendar
+      list and see availability (not "see, edit, share and permanently
+      delete all the calendars"); `token.json`'s `scopes` lists the four
+      `calendar.*` scopes. With the new token: list, create, edit, RSVP,
+      quick add, search, rooms, free time with people all work
 - [ ] Restart TCALI → no browser prompt again (token reused)
 - [ ] Wait > 1 hour (or edit `expiry` in token.json to a past time), press
       `r` → loads without a browser (token refreshed and saved)
@@ -171,6 +176,8 @@ and delete them afterwards.
 - [ ] A Zoom/Teams invite (link only in the description) shows `▶ Zoom` /
       `▶ Teams` and `o` opens it
 - [ ] `o` on an event without a call → "No meeting link on this event."
+- [ ] An add-on call whose link isn't a known provider shows its name with
+      the host (e.g. `▶ Acme Rooms · acme.example`)
 - [ ] Edit an event that has Meet with `e` → save → Meet link still there
       (list tag and web UI)
 

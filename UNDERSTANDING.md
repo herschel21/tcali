@@ -19,13 +19,24 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   TZ ∈ {UTC, Asia/Kolkata, America/Los_Angeles, Pacific/Kiritimati}, and
   MSRV 1.88 (`rust-version` in Cargo.toml; keep the two in step). Status:
   `https://api.github.com/repos/herschel21/tcali/actions/runs` (public).
+- Workflow rules: every action is pinned to a commit SHA with the release
+  in a comment (to update: `git ls-remote --tags <action repo>`, take the
+  tag's commit, `^{}` for annotated tags); `dtolnay/rust-toolchain` is
+  pinned to a master commit and always given `toolchain:`; checkouts set
+  `persist-credentials: false`. `audit.yml` runs `cargo audit` on push,
+  PRs and every Monday (warnings don't fail it; on 2026-12-23 the only ones
+  were chrono and chrono-tz "unmaintained"). No Dependabot: its PRs would
+  land on GitHub only and break the origin-first mirror flow.
 - Releases (`.github/workflows/release.yml`): pushing tag `vX.Y.Z` to
   GitHub checks the tag against `version` in Cargo.toml and that
   `docs/releases/vX.Y.Z.md` exists, then tests on ubuntu, builds
   `tcali-linux-x86_64.tar.gz` (static musl: needs `musl-tools`, with
   `CC_x86_64_unknown_linux_musl=musl-gcc` for aws-lc-sys; holds `tcali`,
   `tcali-cli`), and runs
-  `gh release create` with SHA256SUMS.txt and the notes file. Started by
+  `gh release create` with SHA256SUMS.txt and the notes file. The release
+  jobs use no cache, run `cargo audit` before testing, and attest build
+  provenance for the archives (`gh attestation verify FILE -R
+  herschel21/tcali`). Started by
   hand (workflow_dispatch), it's a dry run: everything but publishing; the
   archives are artifacts of the run. To release: on a branch
   `release/X.Y.Z`, bump the version in Cargo.toml and `\tcaliversion` in
@@ -45,6 +56,12 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   open to others. `tcali --dir` prints it. The maintainer's real token lives
   in `~/.config/tcali`, so **never** run the binary without `TCALI_DIR`
   (it would use the real token).
+- Scopes (`auth::SCOPES`): `calendar.events`, `calendar.calendarlist.readonly`,
+  `calendar.freebusy`, `calendar.events.freebusy`, checked against each
+  method's scope list in Google's reference (calendarList.list, events.*,
+  freeBusy.query). Not `…/calendar` (ACLs, deleting calendars). Old tokens
+  with `…/calendar` keep working; the scopes Google grants are saved in
+  `token.json`. A new API call needs its scope checked first.
 - Security rules: OAuth endpoints are pinned to
   Google's (`GOOGLE_AUTH_URIS` / `GOOGLE_TOKEN_URIS`; whatever
   `credentials.json` / `token.json` say; tests override the token server
