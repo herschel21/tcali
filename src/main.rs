@@ -128,6 +128,9 @@ fn run(
     cache_path: &std::path::Path,
     settings_path: &std::path::Path,
 ) -> std::io::Result<()> {
+    let env = |k| std::env::var(k).ok();
+    let only_256 =
+        ui::only_256_colours(env("TERM_PROGRAM").as_deref(), env("COLORTERM").as_deref());
     while !app.quit {
         app.tick(Local::now().naive_local());
         for job in app.take_jobs() {
@@ -172,7 +175,12 @@ fn run(
         {
             app.set_status(format!("Could not save the offline copy: {e}"), true);
         }
-        terminal.draw(|f| ui::draw(f, app))?;
+        terminal.draw(|f| {
+            ui::draw(f, app);
+            if only_256 {
+                ui::to_256_colours(f.buffer_mut());
+            }
+        })?;
         if event::poll(Duration::from_millis(100))?
             && let Event::Key(key) = event::read()?
             && key.kind != KeyEventKind::Release

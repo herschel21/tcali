@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/herschel21/tcali/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/herschel21/tcali/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Linux" src="https://img.shields.io/badge/runs%20on-Linux-4F7CFF">
+  <img alt="Linux and macOS" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS-4F7CFF">
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-E8B93E">
   <img alt="Google Calendar" src="https://img.shields.io/badge/works%20with-Google%20Calendar-3FBF6F">
 </p>
@@ -67,20 +67,30 @@
 
 ## Getting started
 
-Setup takes about ten minutes, once. You need **Linux** and a **Google account**.
+Setup takes about ten minutes, once. You need **Linux** or **macOS**, and a **Google account**.
 
 ### 1. Install TCALI
 
-**On Linux, download it** (any distribution, on a normal x86_64 PC). This puts the `tcali` command in `~/.local/bin`:
+**Download it.** This puts the `tcali` command in `~/.local/bin`.
+
+On Linux (any distribution, on a normal x86_64 PC):
 
 ```sh
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/tcali-linux-x86_64.tar.gz | tar xz -C ~/.local/bin tcali
 ```
 
+On a Mac with Apple silicon (M1 or later):
+
+```sh
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/tcali-macos-arm64.tar.gz | tar xz -C ~/.local/bin tcali
+```
+
+On a Mac, use this command rather than downloading the file in your browser: macOS blocks programs downloaded by a browser unless they are signed by an Apple developer account, and TCALI isn't.
+
 Check it with `tcali --version`. If the terminal says *command not found*, add `~/.local/bin` to your PATH: run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc` (or `~/.bashrc`) and open a new terminal.
 
 <details>
-<summary><b>Linux on ARM, or the very latest code: build it with Rust</b></summary>
+<summary><b>Linux on ARM, an Intel Mac, or the very latest code: build it with Rust</b></summary>
 
 <br>
 
@@ -241,6 +251,8 @@ Only your user account can read your sign-in and saved events. To withdraw acces
 - **"Google: not connected — put credentials.json in …"**: the file isn't in the folder the message names. Browsers often save it as `client_secret_….json`, so rename it.
 - **"Access blocked" when signing in**: your app is *External*, and your account isn't one of its test users. Add it (step 2.3).
 - **Asked to sign in again after a week**: see the tip in step 2.
+- **On a Mac, colours look slightly off**: the Mac's own Terminal app shows only 256 colours, so TCALI uses the nearest ones. For the exact calendar colours, use a terminal such as iTerm2, Ghostty, WezTerm or Kitty.
+- **On a Mac, no reminders appear**: macOS shows them as coming from *Script Editor*. Allow its notifications in System Settings → Notifications → Script Editor.
 - **Updating:** run the download command from step 1 again (or `cargo install --force --git https://github.com/herschel21/tcali.git` if you built it). You stay signed in. New versions are listed on the [releases page](https://github.com/herschel21/tcali/releases).
 
 ## The full guide
@@ -261,7 +273,7 @@ cargo test            # offline: no Google access needed
 cargo clippy --all-targets
 ```
 
-- Every push to GitHub runs [CI](.github/workflows/ci.yml): formatting, clippy (warnings fail), the tests on Linux in four timezones, and the oldest supported Rust (1.88, `rust-version` in `Cargo.toml`).
+- Every push to GitHub runs [CI](.github/workflows/ci.yml): formatting, clippy (warnings fail), the tests on Linux and macOS in four timezones, and the oldest supported Rust (1.88, `rust-version` in `Cargo.toml`).
 - `tests/app/` runs the whole app against a fake Google, with a fixed "today", so results never depend on the date or timezone.
 - `tests/google_api.rs` runs the real API client against a local mock of the Google Calendar API.
 - Testing against a real calendar is done by hand: see [docs/google-calendar-manual-test.md](docs/google-calendar-manual-test.md).

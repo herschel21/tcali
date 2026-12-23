@@ -333,3 +333,46 @@ fn invisible_characters_in_an_invite_never_reach_the_screen() {
     // Only the screen is cleaned: the event keeps its text for Google.
     assert!(summaries(&app)[0].contains('\u{202E}'));
 }
+
+#[test]
+fn colours_for_macos_terminal() {
+    use ratatui::style::Color;
+    use tcali::ui::{nearest_256, only_256_colours, to_256_colours};
+    // Only macOS's own Terminal, and not when it says it can do more.
+    assert!(only_256_colours(Some("Apple_Terminal"), None));
+    assert!(!only_256_colours(Some("Apple_Terminal"), Some("truecolor")));
+    assert!(!only_256_colours(Some("iTerm.app"), None));
+    assert!(!only_256_colours(None, None));
+    // Colours land on the nearest of the 256.
+    assert_eq!(nearest_256(Color::Rgb(0, 0, 0)), Color::Indexed(16));
+    assert_eq!(nearest_256(Color::Rgb(255, 255, 255)), Color::Indexed(231));
+    assert_eq!(nearest_256(Color::Rgb(255, 0, 0)), Color::Indexed(196));
+    assert_eq!(nearest_256(Color::Rgb(128, 128, 128)), Color::Indexed(244));
+    assert_eq!(
+        nearest_256(Color::Rgb(0x4f, 0x7c, 0xff)),
+        Color::Indexed(69)
+    );
+    assert_eq!(nearest_256(Color::Reset), Color::Reset);
+    assert_eq!(nearest_256(Color::Indexed(3)), Color::Indexed(3));
+    // The whole screen: no true colour is left.
+    let mut fake = Fake::with_events();
+    let app = started(&mut fake);
+    let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+    term.draw(|f| {
+        ui::draw(f, &app);
+        to_256_colours(f.buffer_mut());
+    })
+    .unwrap();
+    let buf = term.backend().buffer();
+    assert!(
+        buf.content
+            .iter()
+            .all(|c| !matches!(c.fg, Color::Rgb(..)) && !matches!(c.bg, Color::Rgb(..)))
+    );
+    assert!(
+        buf.content
+            .iter()
+            .any(|c| matches!(c.bg, Color::Indexed(_))),
+        "the screen still has its colours"
+    );
+}

@@ -226,10 +226,11 @@ your events and sign-in stay between your machine and Google
 \subsection{What you need}
 
 \begin{itemize}
-  \item \textbf{Linux.} TCALI is built and tested on Linux only, for now.
+  \item \textbf{Linux or macOS.} TCALI is built and tested on both.
   \item \textbf{A terminal} at least 80 columns by 24 lines, with UTF-8 and a
         font that has box-drawing characters (any modern terminal does).
-        True-colour support makes calendar colours show properly.
+        True-colour support makes calendar colours show exactly; the
+        Mac's own Terminal app has 256 colours, and TCALI uses the nearest.
   \item \textbf{Rust} 1.88 or newer, only if you build TCALI yourself
         (section~\ref{sec:install}); the downloads need nothing else.
   \item \textbf{A Google account} with Google Calendar, and access to the
@@ -243,12 +244,13 @@ your events and sign-in stay between your machine and Google
 If you have used Rust and Google Cloud before, this is all there is to it:
 
 \begin{enumerate}
-  \item Install: on Linux, download it (section~\ref{sec:download}); or build it
+  \item Install: download it (section~\ref{sec:download}); or build it
         with Cargo (section~\ref{sec:build}).
   \item Create an OAuth client of type \emph{Desktop app}, with the Google
         Calendar API enabled; download it as \file{credentials.json}.
   \item Put \file{credentials.json} in the app folder, which
-        \texttt{tcali -{}-dir} prints (\file{\string~/.config/tcali} on Linux).
+        \texttt{tcali -{}-dir} prints (\file{\string~/.config/tcali} on Linux and
+        macOS).
   \item Run \texttt{tcali}, sign in in the browser window that opens, and
         you are in. Press \key{?} for every key.
 \end{enumerate}
@@ -261,10 +263,11 @@ everything TCALI can do.
 
 \subsection{Download it}\label{sec:download}
 
-A ready-made version for Linux on a normal PC (any distribution) is on the
+Ready-made versions for Linux on a normal PC (any distribution) and for
+Macs with Apple silicon (M1 or later) are on the
 \href{https://github.com/herschel21/tcali/releases}{releases page}. One
 command downloads TCALI and puts the \texttt{tcali} command in
-\file{\string~/.local/bin}:
+\file{\string~/.local/bin}. On Linux:
 
 \begin{shell}
 \begin{Verbatim}
@@ -273,6 +276,20 @@ curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/\
 tcali-linux-x86_64.tar.gz | tar xz -C ~/.local/bin tcali
 \end{Verbatim}
 \end{shell}
+
+On a Mac:
+
+\begin{shell}
+\begin{Verbatim}
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/\
+tcali-macos-arm64.tar.gz | tar xz -C ~/.local/bin tcali
+\end{Verbatim}
+\end{shell}
+
+On a Mac, use this command rather than downloading the file in a browser:
+macOS blocks programs that a browser downloaded unless an Apple developer
+account signed them, and TCALI isn't signed.
 
 Check it works with \texttt{tcali -{}-version}. If the terminal says
 \shown{command not found}, \file{\string~/.local/bin} isn't on your
@@ -283,7 +300,7 @@ terminal.
 
 \subsection{Or: build it with Rust}\label{sec:build}
 
-On Linux on ARM, or to get the very
+On Linux on ARM, on an Intel Mac, or to get the very
 latest code, build TCALI yourself. It is written in Rust; if you don't have
 Rust yet, install it with \emph{rustup}, the official installer:
 
@@ -1118,12 +1135,15 @@ Mono, Menlo, \ldots) and check that \texttt{locale} shows \texttt{UTF-8}.
 \problem{No reminders appear}
 On Linux TCALI uses \texttt{notify-send}; install it with your system's
 \texttt{libnotify} package (on Debian and Ubuntu: \texttt{libnotify-bin}).
+On a Mac, reminders show as coming from \emph{Script Editor}: allow its
+notifications in System Settings \sym{→} Notifications \sym{→} Script Editor.
 Check that \texttt{remind\_minutes} isn't \texttt{0}. Reminders only appear
 while TCALI is running.
 
 \problem{\key{y} doesn't copy the link}
-TCALI uses \texttt{wl-copy}, \texttt{xclip} or \texttt{xsel}. Without them it asks the terminal to copy; not every terminal allows
-that. Install \texttt{wl-clipboard} or \texttt{xclip}.
+On Linux TCALI uses \texttt{wl-copy}, \texttt{xclip} or \texttt{xsel}. Without them it asks the terminal to copy; not every terminal allows
+that. Install \texttt{wl-clipboard} or \texttt{xclip}. On a Mac it uses
+\texttt{pbcopy}, which is always there.
 
 \problem{The form doesn't fit on screen}
 On a short terminal the form scrolls; \shown{\sym{▲} more} and
