@@ -21,10 +21,10 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   `https://api.github.com/repos/herschel21/tcali/actions/runs` (public).
 - Releases (`.github/workflows/release.yml`): pushing tag `vX.Y.Z` to
   GitHub checks the tag against `version` in Cargo.toml and that
-  `docs/releases/vX.Y.Z.md` exists, then tests on ubuntu + macOS, builds
+  `docs/releases/vX.Y.Z.md` exists, then tests on ubuntu, builds
   `tcali-linux-x86_64.tar.gz` (static musl: needs `musl-tools`, with
-  `CC_x86_64_unknown_linux_musl=musl-gcc` for aws-lc-sys) and
-  `tcali-macos-arm64.tar.gz` (each holds `tcali`, `tcali-cli`), and runs
+  `CC_x86_64_unknown_linux_musl=musl-gcc` for aws-lc-sys; holds `tcali`,
+  `tcali-cli`), and runs
   `gh release create` with SHA256SUMS.txt and the notes file. Started by
   hand (workflow_dispatch), it's a dry run: everything but publishing; the
   archives are artifacts of the run. To release: bump the version in

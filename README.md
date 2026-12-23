@@ -59,22 +59,16 @@ Setup takes about ten minutes, once. You need **Linux or macOS** and a **Google 
 
 ### 1. Install TCALI
 
-**Download it** (Linux on a normal PC, or a Mac with Apple Silicon: M1 or later). This puts the `tcali` command in `~/.local/bin`:
+**On Linux, download it** (any distribution, on a normal x86_64 PC). This puts the `tcali` command in `~/.local/bin`:
 
 ```sh
-# Linux
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/tcali-linux-x86_64.tar.gz | tar xz -C ~/.local/bin tcali
-
-# Mac (Apple Silicon)
-mkdir -p ~/.local/bin && curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/tcali-macos-arm64.tar.gz | tar xz -C ~/.local/bin tcali
 ```
 
 Check it with `tcali --version`. If the terminal says *command not found*, add `~/.local/bin` to your PATH: run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc` (or `~/.bashrc`) and open a new terminal.
 
-> **Mac tip:** downloaded this way, TCALI just runs. If you download the file in a browser instead, macOS blocks it the first time because it isn't signed by Apple. Run `xattr -d com.apple.quarantine ~/.local/bin/tcali` once to allow it.
-
 <details>
-<summary><b>Other systems (Intel Mac, ARM Linux…): build it with Rust</b></summary>
+<summary><b>On a Mac, or other systems (ARM Linux…): build it with Rust</b></summary>
 
 <br>
 
