@@ -45,8 +45,7 @@ pub enum AuthState {
 /// Where `credentials.json`, `token.json` and the rest live: the app folder.
 ///
 /// `$TCALI_DIR` if set, else the usual place for app settings
-/// (`~/.config/tcali`; macOS `~/Library/Application Support/tcali`;
-/// Windows `%APPDATA%\tcali`). See [`choose_dir`].
+/// (`~/.config/tcali`; Windows `%APPDATA%\tcali`). See [`choose_dir`].
 #[derive(Debug, Clone)]
 pub struct Paths {
     /// The app folder itself.
@@ -108,9 +107,6 @@ pub fn standard_dir() -> Option<PathBuf> {
             .filter(|h| !h.is_empty())
             .map(PathBuf::from)
     };
-    if cfg!(target_os = "macos") {
-        return home().map(|h| h.join("Library/Application Support/tcali"));
-    }
     if cfg!(windows) {
         return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("tcali"));
     }

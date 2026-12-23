@@ -14,11 +14,7 @@ pub fn open_url(url: &str) -> bool {
     if !is_web_url(url) {
         return false;
     }
-    let mut cmd = if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    } else if cfg!(target_os = "windows") {
+    let mut cmd = if cfg!(target_os = "windows") {
         let mut c = Command::new("rundll32");
         c.args(["url.dll,FileProtocolHandler", url]);
         c
@@ -40,9 +36,7 @@ pub fn open_url(url: &str) -> bool {
 /// Returns how it was copied.
 pub fn copy_to_clipboard(text: &str) -> &'static str {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-    let tools: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
-        &[("pbcopy", &[])]
-    } else if cfg!(target_os = "windows") {
+    let tools: &[(&str, &[&str])] = if cfg!(target_os = "windows") {
         &[("clip", &[])]
     } else if wayland {
         &[
@@ -85,20 +79,9 @@ fn pipe_to(tool: &str, args: &[&str], text: &str) -> bool {
     wrote && child.wait().is_ok_and(|s| s.success())
 }
 
-/// Desktop notification (notify-send on Linux, osascript on macOS).
+/// Desktop notification (notify-send).
 pub fn notify(title: &str, body: &str) -> bool {
-    let mut cmd = if cfg!(target_os = "macos") {
-        // AppleScript string literal: escape backslashes and quotes.
-        let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-        let script = format!(
-            "display notification \"{}\" with title \"{}\"",
-            esc(body),
-            esc(title)
-        );
-        let mut c = Command::new("osascript");
-        c.args(["-e", &script]);
-        c
-    } else if cfg!(target_os = "linux") {
+    let mut cmd = if cfg!(target_os = "linux") {
         let mut c = Command::new("notify-send");
         c.args([
             "--app-name=TCALI",

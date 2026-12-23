@@ -15,7 +15,7 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
 - Build/run: `cargo run --release` (TUI), `cargo run --bin tcali-cli` (legacy CLI).
 - Tests: `cargo test` (~0.3 s, fully offline). `cargo clippy --all-targets` is clean.
 - CI (`.github/workflows/ci.yml`, GitHub only, i.e. the `public` mirror):
-  lint (fmt + clippy `-D warnings`), tests on ubuntu (macOS only on workflow_dispatch, job `macos`) with
+  lint (fmt + clippy `-D warnings`), tests on ubuntu (Linux only, for now) with
   TZ ∈ {UTC, Asia/Kolkata, America/Los_Angeles, Pacific/Kiritimati}, and
   MSRV 1.88 (`rust-version` in Cargo.toml; keep the two in step). Status:
   `https://api.github.com/repos/herschel21/tcali/actions/runs` (public).
@@ -34,8 +34,8 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   tagger name or email); origin gets the same name on main's commit.
 - The app folder (`credentials.json`, `token.json`, `calendars.json`,
   `settings.toml`, `cache.json`) is `auth::choose_dir`: `$TCALI_DIR`, else
-  `standard_dir()` (`$XDG_CONFIG_HOME|~/.config/tcali`; macOS
-  `~/Library/Application Support/tcali`; Windows `%APPDATA%\tcali`); but if
+  `standard_dir()` (`$XDG_CONFIG_HOME|~/.config/tcali`; Windows
+  `%APPDATA%\tcali`); but if
   that has no credentials/token and the crate root
   (`env!("CARGO_MANIFEST_DIR")`, where versions ≤ 0.3 kept them) does, the
   crate root is used and a notice says where to move them. `Paths::create_dir`
