@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/herschel21/tcali/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/herschel21/tcali/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Linux and macOS" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS-4F7CFF">
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-E8B93E">
   <img alt="Google Calendar" src="https://img.shields.io/badge/works%20with-Google%20Calendar-3FBF6F">
@@ -233,6 +234,7 @@ cargo test            # offline: no Google access needed
 cargo clippy --all-targets
 ```
 
+- Every push to GitHub runs [CI](.github/workflows/ci.yml): formatting, clippy (warnings fail), the tests on Linux and macOS in four timezones, and the oldest supported Rust (1.88, `rust-version` in `Cargo.toml`).
 - `tests/app/` runs the whole app against a fake Google, with a fixed "today", so results never depend on the date or timezone.
 - `tests/google_api.rs` runs the real API client against a local mock of the Google Calendar API.
 - Testing against a real calendar is done by hand: see [docs/google-calendar-manual-test.md](docs/google-calendar-manual-test.md).
