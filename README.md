@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/day.png" alt="TCALI's day view: a month calendar on the left, today's events on the right with a red 'now' line, and a week strip below" width="860">
+  <img src="docs/screenshots/day.png" alt="TCALI's day view: a month calendar with an Up next card on the left, today's events on the right with their call, your answer and a countdown, a red 'now' line, and a week strip with busy bars below" width="860">
 </p>
 
 ## Why you might like it
@@ -55,6 +55,12 @@
     <td width="50%" valign="top">
       <img src="docs/screenshots/agenda.png" alt="The agenda: the next two weeks of events in one list">
       <p align="center"><b>Agenda.</b> The next two weeks in one list. <code>A</code> switches between it and the day view.</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/screenshots/week.png" alt="The week view: a column per day, time down the side, events in their colours">
+      <p align="center"><b>Week view.</b> The whole week as a grid. <code>w</code> switches between it and the day view.</p>
     </td>
   </tr>
 </table>
@@ -261,6 +267,7 @@ cargo clippy --all-targets
 - Testing against a real calendar is done by hand: see [docs/google-calendar-manual-test.md](docs/google-calendar-manual-test.md).
 - How the code fits together: [UNDERSTANDING.md](UNDERSTANDING.md).
 - The user guide is LaTeX: run `latexmk -lualatex tcali-manual.tex` in `docs/manual`.
+- `scripts/screenshots.sh` redraws the screenshots (the README's PNGs and the guide's screens) from the real UI with demo data. It needs Chrome or Chromium and Python with Pillow.
 - `TCALI_DIR=/some/folder` uses another app folder, which is handy for testing with an empty one.
 - `tcali-cli` is the original menu-driven tool (list, create, delete).
 
