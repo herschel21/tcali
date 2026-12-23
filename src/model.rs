@@ -251,6 +251,9 @@ pub struct Attendee {
     pub organizer: bool,
     #[serde(default)]
     pub resource: bool,
+    /// An optional guest.
+    #[serde(default)]
+    pub optional: bool,
 }
 
 impl Attendee {
@@ -333,6 +336,15 @@ impl Event {
         }
     }
 
+    /// The optional guests' addresses.
+    pub fn optional_emails(&self) -> Vec<String> {
+        self.attendees
+            .iter()
+            .filter(|a| a.optional && !a.is_self && !a.resource && !a.email.is_empty())
+            .map(|a| a.email.clone())
+            .collect()
+    }
+
     pub fn guest_emails(&self) -> Vec<String> {
         self.attendees
             .iter()
@@ -408,6 +420,8 @@ pub struct EventPayload {
     pub reminder: Option<Reminder>,
     /// Set the colour: `Some(None)` = the calendar's (`None`: leave it).
     pub color: Option<Option<String>>,
+    /// Which of `guests` are optional (sent with them).
+    pub optional: Vec<String>,
     /// Book this room (its address), replacing any rooms on the event;
     /// `Some(None)`: remove the rooms (`None`: leave them alone).
     pub room: Option<Option<String>>,

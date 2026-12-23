@@ -310,6 +310,30 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   except)` = those overlapping, deduped by id; `row_clashes` gives the `⚠`
   in the list; `form_clash` the warning on the form's error line (only when
   there is no error; saving is never blocked; an edited event is excluded).
+- **Optional guests:** `Attendee.optional`; `PeopleInput.optional`
+  (lowercase addresses, toggled with `o` on a highlighted person, pruned
+  when someone is removed). `FormState.orig_optional`; a change of marks
+  counts as a guest change. Payload `optional` (the optional ones among
+  `guests`): create writes `optional: true`; `merge_attendees(raw, emails,
+  optional)` sets or removes the mark on listed guests and keeps their
+  answers. Free time checks `required_emails()` only.
+- **Follow-up** (`F`, list or details → `App::follow_up`, `app/free.rs`): a
+  `FreeState` with the meeting's guests (optional marked), the length
+  rounded up to a `FREE_LENGTHS` entry, `after` = the meeting's end
+  (`free_start` = max(`free_from`, after)) and `follow_up: FollowUp { of,
+  room, meet }`. It asks free/busy at once. Booking a slot (as in free
+  time) adds the checked people plus the optional ones, and from
+  `FollowUp` the title "Follow-up: …", the room and Meet.
+- **Week view** (`w` → `App::week`, exclusive with `agenda`; `ui::draw_week`
+  when focus is on the events, taking the list, mini calendar and strip
+  space). `App::week_days()` = Monday..Sunday with `day_rows`. Navigation
+  is the day view's (cursor over the open day's events). Grid: hours from
+  min(work start, earliest event) to max(work end, latest), 1–4 lines per
+  hour to fit, then spare lines add evening (to 22), morning (to 7), then
+  the rest. Per line and column, an event starting on the line wins ("+n"
+  for more), else the latest started; an event's title goes on its first
+  line where it is shown (`labelled`); overlaps are `⚠`. Scrolls to the
+  selected event, else now, else work start.
 - **Rooms** (`src/rooms.rs`, `app/rooms.rs`). Google books a room by
   inviting it as a `resource` attendee (`…@resource.calendar.google.com`).
   The org's room list (Admin SDK Directory API) needs admin rights, so

@@ -156,7 +156,8 @@ pub const SEARCH_MAX_PAGES: usize = 2;
 /// so guests who stay are sent back exactly as read (answers, `optional`,
 /// comments…), new ones are added, and removed ones dropped. You, the
 /// organizer and rooms are always kept.
-pub fn merge_attendees(raw_event: &Value, emails: &[String]) -> Value {
+pub fn merge_attendees(raw_event: &Value, emails: &[String], optional: &[String]) -> Value {
+    let is_optional = |e: &str| optional.iter().any(|o| o.eq_ignore_ascii_case(e));
     let current: Vec<Value> = raw_event
         .get("attendees")
         .and_then(Value::as_array)
@@ -179,13 +180,32 @@ pub fn merge_attendees(raw_event: &Value, emails: &[String]) -> Value {
                 || wanted.contains(&email_of(a))
         })
         .cloned()
+        .map(|mut a| {
+            // Guests in the list get the optional mark the form gave them.
+            let email = email_of(&a);
+            if wanted.contains(&email)
+                && !flag(&a, "resource")
+                && let Some(o) = a.as_object_mut()
+            {
+                if is_optional(&email) {
+                    o.insert("optional".into(), json!(true));
+                } else {
+                    o.remove("optional");
+                }
+            }
+            a
+        })
         .collect();
     for e in emails {
         if !current
             .iter()
             .any(|a| email_of(a) == e.to_ascii_lowercase())
         {
-            out.push(json!({ "email": e }));
+            out.push(if is_optional(e) {
+                json!({ "email": e, "optional": true })
+            } else {
+                json!({ "email": e })
+            });
         }
     }
     Value::Array(out)
@@ -362,7 +382,13 @@ pub fn event_body(p: &EventPayload, for_patch: bool) -> Result<Value, ApiError> 
             .guests
             .iter()
             .flatten()
-            .map(|e| json!({ "email": e }))
+            .map(|e| {
+                if p.optional.iter().any(|o| o.eq_ignore_ascii_case(e)) {
+                    json!({ "email": e, "optional": true })
+                } else {
+                    json!({ "email": e })
+                }
+            })
             .collect();
         if let Some(Some(room)) = &p.room {
             list.push(json!({ "email": room, "resource": true }));
@@ -628,7 +654,7 @@ impl CalendarBackend for GoogleCalendar {
                 .send(&|http, tok| http.get(&url).bearer_auth(tok))?
                 .unwrap_or(Value::Null);
             let mut list = match &payload.guests {
-                Some(guests) => merge_attendees(&raw, guests),
+                Some(guests) => merge_attendees(&raw, guests, &payload.optional),
                 None => raw.get("attendees").cloned().unwrap_or(json!([])),
             };
             if let Some(room) = &payload.room {
@@ -1000,7 +1026,12 @@ mod tests {
             {"email": "lee@example.com", "responseStatus": "declined"},
             {"email": "room-1@resource.calendar.google.com", "resource": true},
         ]});
-        let merged = merge_attendees(&ev, &["sam@example.com".into(), "ana@example.com".into()]);
+        // Sam is still optional (the form loads that), Ana is new.
+        let merged = merge_attendees(
+            &ev,
+            &["sam@example.com".into(), "ana@example.com".into()],
+            &["sam@example.com".into()],
+        );
         assert_eq!(
             merged,
             json!([
@@ -1013,8 +1044,22 @@ mod tests {
             "lee removed, ana added, the rest exactly as read"
         );
         assert_eq!(
-            merge_attendees(&json!({}), &["a@b.co".into()]),
+            merge_attendees(&json!({}), &["a@b.co".into()], &[]),
             json!([{"email": "a@b.co"}])
+        );
+        // Sam no longer optional, Ana optional: only those marks change.
+        let merged = merge_attendees(
+            &ev,
+            &["sam@example.com".into(), "ana@example.com".into()],
+            &["ana@example.com".into()],
+        );
+        assert_eq!(
+            merged[2],
+            json!({"email": "Sam@Example.com", "responseStatus": "tentative"})
+        );
+        assert_eq!(
+            merged[4],
+            json!({"email": "ana@example.com", "optional": true})
         );
     }
 

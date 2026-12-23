@@ -23,7 +23,8 @@
 - 📞 **One key to join a call.** `J` joins whatever meeting is on now or about to start: Meet, Zoom, Teams, Webex and more.
 - 🗓️ **Your whole day in one view.** All your calendars in their own colours, with a "now" line and a heads-up for what's next.
 - 👥 **Add people by name.** Type `pri` and pick *Priya Sharma*. No more copying email addresses.
-- 🔍 **Find a free slot with colleagues.** TCALI checks everyone's calendars and lists only the times that suit all of you.
+- 🔍 **Find a free slot with colleagues.** TCALI checks everyone's calendars and lists only the times that suit all of you. `F` on a meeting finds the next time for a follow-up with the same people.
+- 📅 **See your week.** `w` shows the whole week as a grid, time down the side.
 - ✍️ **Type times like you'd say them.** `tomorrow 3pm`, `fri 10:30`, `+45m`.
 - ⚠️ **Spot double bookings.** Overlapping meetings are marked, and the form warns you before you book over something.
 - 🚪 **Book a meeting room.** Type `conf` in Location, see which rooms are free then, pick one.
@@ -149,8 +150,10 @@ Back in the terminal, your calendar loads. That's it 🎉 Press `?` at any time 
 | `a` | quick add in plain English: `Lunch with Sam tomorrow 1pm` |
 | `e` `d` | edit / delete |
 | `D` | duplicate: a new event like the selected one |
+| `w` | week view: the whole week as a grid |
 | `A` | agenda: the next two weeks |
 | `f` | find free time (`Tab` to add people) |
+| `F` | follow-up: book the next meeting with the same people |
 | `/` | search |
 | `c` | choose which calendars to show |
 | `?` | all keys |
@@ -186,7 +189,7 @@ In *Guests* (or in free time, after `Tab`), start typing a name. A list of match
 
 `↑`/`↓` choose, `Tab` or `Enter` adds, `Esc` closes the list. A full email address works too.
 
-To take someone off, press `←` to highlight them (again to go further back) and `Backspace`. To make the people in the field a group, press `Ctrl-G` and type a name. Next time, typing that name adds them all.
+To take someone off, press `←` to highlight them (again to go further back) and `Backspace`; press `o` instead to make them an optional guest. To make the people in the field a group, press `Ctrl-G` and type a name. Next time, typing that name adds them all.
 
 </details>
 

@@ -105,6 +105,8 @@ pub struct PeopleInput {
     pub sel: Option<usize>,
     /// Ctrl-G: the name to save everyone in the field under, as a group.
     pub naming: Option<TextInput>,
+    /// Optional people (lowercase addresses), marked with `o`.
+    pub optional: Vec<String>,
 }
 
 /// Can `c` be part of a group's name (a settings.toml key)?
@@ -158,6 +160,35 @@ impl PeopleInput {
         self.hidden = false;
     }
 
+    pub fn is_optional(&self, email: &str) -> bool {
+        self.optional.contains(&email.to_ascii_lowercase())
+    }
+
+    /// Mark (or unmark) someone optional.
+    pub fn set_optional(&mut self, email: &str, on: bool) {
+        let e = email.to_ascii_lowercase();
+        self.optional.retain(|o| *o != e);
+        if on {
+            self.optional.push(e);
+        }
+    }
+
+    /// The optional people in the field, as written.
+    pub fn optional_emails(&self) -> Vec<String> {
+        self.emails()
+            .into_iter()
+            .filter(|e| self.is_optional(e))
+            .collect()
+    }
+
+    /// Everyone in the field who isn't optional.
+    pub fn required_emails(&self) -> Vec<String> {
+        self.emails()
+            .into_iter()
+            .filter(|e| !self.is_optional(e))
+            .collect()
+    }
+
     /// The addresses in the field (what typed text isn't one is left out).
     pub fn valid_emails(&self) -> Vec<String> {
         self.emails()
@@ -183,6 +214,11 @@ impl PeopleInput {
                 self.sel = (i < self.chosen.len()).then_some(i);
             }
             (KeyCode::Esc, Some(_)) => self.sel = None,
+            (KeyCode::Char('o'), Some(i)) => {
+                let email = self.chosen[i].clone();
+                let on = !self.is_optional(&email);
+                self.set_optional(&email, on);
+            }
             _ => return None,
         }
         Some(())
@@ -193,6 +229,7 @@ impl PeopleInput {
     pub fn handle(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if self.handle_sel(key).is_some() {
+            self.prune_optional();
             return true;
         }
         // Any other key goes back to typing.
@@ -217,8 +254,15 @@ impl PeopleInput {
                 }
             }
         }
+        self.prune_optional();
         self.pick = 0;
         self.hidden = false;
         true
+    }
+
+    /// Forget optional marks of people no longer chosen.
+    fn prune_optional(&mut self) {
+        let chosen: Vec<String> = self.chosen.iter().map(|c| c.to_ascii_lowercase()).collect();
+        self.optional.retain(|o| chosen.contains(o));
     }
 }

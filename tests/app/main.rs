@@ -24,6 +24,7 @@ mod agenda_free;
 mod calendar_view;
 mod calendars;
 mod everyday;
+mod follow_up;
 mod form;
 mod meetings;
 mod people_settings_cache;
@@ -33,6 +34,7 @@ mod rooms;
 mod search_series;
 mod status;
 mod ux;
+mod week;
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()

@@ -22,7 +22,7 @@ mod search;
 mod series;
 
 pub use form::{CalendarChoice, FormField, FormState, NUDGE_MINS};
-pub use free::{FreeState, Slot, parse_work_hours};
+pub use free::{FollowUp, FreeState, Slot, parse_work_hours};
 pub use input::{PeopleInput, TextInput};
 pub use jobs::{Job, JobResult, execute, series_payload};
 pub use rooms::{ROOM_SUGGESTIONS, RoomDay, RoomFree};
@@ -238,6 +238,8 @@ pub struct App {
     last_search: Option<SearchState>,
     /// The list shows [`AGENDA_DAYS`] days from the open day, not one.
     pub agenda: bool,
+    /// The week view: the open day's week as a time grid (`w`).
+    pub week: bool,
     /// Working hours for the free-time finder: (start, end), whole hours.
     pub work_hours: (u32, u32),
     /// Days the agenda lists.
@@ -300,6 +302,7 @@ impl App {
             reselect_after_load: None,
             last_search: None,
             agenda: false,
+            week: false,
             work_hours: WORK_HOURS,
             agenda_days: AGENDA_DAYS,
             meet_by_default: false,
@@ -533,6 +536,7 @@ impl App {
             self.show_month_of(d);
         }
         self.agenda = !self.agenda;
+        self.week = false;
         self.cursor = keep
             .and_then(|id| self.view().iter().position(|r| r.id == id))
             .unwrap_or(0);
@@ -549,6 +553,46 @@ impl App {
         } else {
             self.set_status("Day view.", false);
         }
+    }
+
+    /// `w`: switch between the day view and the week view (the cursor
+    /// still moves over the open day's events).
+    pub fn toggle_week(&mut self) {
+        if self.agenda {
+            self.toggle_agenda();
+        }
+        self.week = !self.week;
+        if self.week {
+            let first = self.week_start();
+            self.set_status(
+                format!(
+                    "Week of {}: [ ] change day, j/k its events. w goes back to one day.",
+                    first.format("%a %d %b")
+                ),
+                false,
+            );
+        } else {
+            self.set_status("Day view.", false);
+        }
+    }
+
+    /// Monday of the open day's week.
+    pub fn week_start(&self) -> NaiveDate {
+        self.selected_day
+            - Duration::days(self.selected_day.weekday().num_days_from_monday() as i64)
+    }
+
+    /// The open week's days, Monday first, each with its events (all-day
+    /// first, then timed by start).
+    pub fn week_days(&self) -> Vec<(NaiveDate, Vec<&Row>)> {
+        let visible = self.visible();
+        let first = self.week_start();
+        (0..7)
+            .map(|i| {
+                let d = first + Duration::days(i);
+                (d, Self::day_rows(&visible, d))
+            })
+            .collect()
     }
 
     // -- day markers ------------------------------------------------------------
