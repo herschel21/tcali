@@ -70,11 +70,17 @@ fn main() -> std::io::Result<()> {
     };
     let (user_settings, problems) = settings::load(&settings_path);
     app.apply_settings(&user_settings);
-    if let Some(mins) = std::env::var("TCALI_REMIND_MINS")
-        .ok()
-        .and_then(|v| v.trim().parse::<i64>().ok())
-    {
-        app.remind_mins = mins;
+    let mut env_problem = None;
+    if let Ok(v) = std::env::var("TCALI_REMIND_MINS") {
+        match settings::parse_remind_minutes(&v) {
+            Some(mins) => app.remind_mins = mins,
+            None => {
+                env_problem = Some(format!(
+                    "TCALI_REMIND_MINS should be minutes, 0 to {} (ignored)",
+                    settings::MAX_REMIND_MINUTES
+                ))
+            }
+        }
     }
     if let Some(hours) = std::env::var("TCALI_WORK_HOURS")
         .ok()
@@ -93,6 +99,8 @@ fn main() -> std::io::Result<()> {
             n => format!(" (and {} more)", n - 1),
         };
         app.notice = Some(format!("settings.toml {first}{more}"));
+    } else if let Some(problem) = env_problem {
+        app.notice = Some(problem);
     } else if let Some(warning) = permissions {
         app.notice = Some(format!("Private files: {warning}"));
     } else if let Some(old) = left_behind {

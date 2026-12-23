@@ -17,6 +17,7 @@
 
 use chrono::{Datelike, Duration, NaiveDate};
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -524,6 +525,27 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Some(Modal::Search(se)) => draw_search(frame, se, app, area),
         Some(Modal::Free(st)) => draw_free(frame, st, app, area),
         None => {}
+    }
+    scrub(frame.buffer_mut());
+}
+
+/// Take invisible Unicode format characters (direction overrides, zero-width
+/// spaces, line separators: [`links::is_invisible_control`]) out of what
+/// reaches the terminal. Event text comes from other people's invites, and
+/// a title like `report\u{202E}fdp.exe` shows as "reportexe.pdf" in a
+/// terminal that does bidi. ratatui already drops control characters, but
+/// keeps these inside the cells. Only the screen changes: the events keep
+/// their text, so real right-to-left writing goes back to Google untouched.
+pub fn scrub(buf: &mut Buffer) {
+    for cell in buf.content.iter_mut() {
+        if cell.symbol().chars().any(links::is_invisible_control) {
+            let clean: String = cell
+                .symbol()
+                .chars()
+                .filter(|c| !links::is_invisible_control(*c))
+                .collect();
+            cell.set_symbol(if clean.is_empty() { " " } else { &clean });
+        }
     }
 }
 

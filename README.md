@@ -201,7 +201,7 @@ All optional. Create `settings.toml` in TCALI's folder (`tcali --dir`):
 
 ```toml
 work_hours = "9-18"      # your working hours, for free time and new events
-remind_minutes = 5       # reminder before each meeting (0 = off)
+remind_minutes = 5       # reminder before each meeting (0 = off, up to 1440)
 agenda_days = 14         # how many days the agenda shows
 start_in_agenda = false  # open in the agenda instead of the day view
 meet_by_default = false  # tick "Google Meet" on new events

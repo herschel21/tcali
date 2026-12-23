@@ -189,6 +189,18 @@ fn reminders_fire_once_before_timed_events() {
     quiet.populate(&events);
     quiet.tick(at(9, 56));
     assert!(quiet.take_effects().is_empty(), "0 turns reminders off");
+
+    // A lead time past a day (however it was set) is a day, not a crash.
+    let reminders = |mins: i64| {
+        let mut app = new_app();
+        app.remind_mins = mins;
+        app.populate(&events);
+        app.tick(at(8, 0));
+        app.take_effects()
+    };
+    let a_day = reminders(24 * 60);
+    assert!(!a_day.is_empty());
+    assert_eq!(reminders(i64::MAX), a_day);
 }
 
 #[test]
