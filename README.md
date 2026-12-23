@@ -21,7 +21,7 @@
 
 - ⚡ **Fast and quiet.** It opens instantly, even offline, and stays out of your way.
 - 📞 **One key to join a call.** `J` joins whatever meeting is on now or about to start: Meet, Zoom, Teams, Webex and more.
-- 🗓️ **Your whole day in one view.** All your calendars in their own colours, with a "now" line and a heads-up for what's next.
+- 🗓️ **Your whole day in one view.** All your calendars in their own colours, with a "now" line, an "Up next" card with a countdown, and at a glance on each meeting: its call, room, guests and your answer.
 - 👥 **Add people by name.** Type `pri` and pick *Priya Sharma*. No more copying email addresses.
 - 🔍 **Find a free slot with colleagues.** TCALI checks everyone's calendars and lists only the times that suit all of you. `F` on a meeting finds the next time for a follow-up with the same people.
 - 📅 **See your week.** `w` shows the whole week as a grid, time down the side.

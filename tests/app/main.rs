@@ -26,6 +26,7 @@ mod calendars;
 mod everyday;
 mod follow_up;
 mod form;
+mod main_screen;
 mod meetings;
 mod people_settings_cache;
 mod pick_people;

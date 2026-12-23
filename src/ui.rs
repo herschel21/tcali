@@ -131,6 +131,15 @@ pub enum ListLine {
         clash: bool,
         /// A special kind's tag (`away`, `focus`, `home`…); empty if none.
         kind: &'static str,
+        /// The room, or the place (its first part), if any.
+        place: Option<String>,
+        /// Guests besides you (rooms not counted).
+        people: usize,
+        /// Your answer to someone else's invitation: `✓`, `maybe`,
+        /// `not answered` (declined is `declined`).
+        answer: Option<&'static str>,
+        /// `in 25 min` (starting within 12 hours) or `ends in 10 min`.
+        when: Option<String>,
     },
     /// The current-time marker (today only), e.g. `now 10:42`.
     Now(String),
@@ -149,6 +158,57 @@ fn list_row(app: &App, r: &crate::app::Row, d: NaiveDate, selected: bool) -> Lis
         recurring: r.event.is_recurring(),
         clash: app.row_clashes(r),
         kind: r.event.kind().tag(),
+        place: row_place(app, &r.event),
+        people: r.event.guest_emails().len(),
+        answer: row_answer(&r.event),
+        when: row_when(r, app.now),
+    }
+}
+
+/// The room's name, else the place up to its first comma (not a link).
+fn row_place(app: &App, ev: &model::Event) -> Option<String> {
+    if let Some((email, name)) = crate::rooms::rooms_of(ev).into_iter().next() {
+        return Some(match app.rooms.get(&email) {
+            Some(r) => r.name.clone(),
+            None => name.unwrap_or(email),
+        });
+    }
+    let loc = ev.location.as_deref()?.trim();
+    if loc.is_empty() || loc.contains("://") {
+        return None;
+    }
+    Some(loc.split(',').next().unwrap_or(loc).trim().to_string())
+}
+
+/// Your answer, when someone else invited you (declined shows elsewhere).
+fn row_answer(ev: &model::Event) -> Option<&'static str> {
+    if ev.organized_by_me() {
+        return None;
+    }
+    match ev.my_response()? {
+        "accepted" => Some("✓ going"),
+        "tentative" => Some("maybe"),
+        "needsAction" => Some("not answered"),
+        _ => None,
+    }
+}
+
+/// `in 25 min` for an event starting within 12 hours, `ends in 10 min`
+/// for one on now (timed events only).
+fn row_when(r: &crate::app::Row, now: chrono::NaiveDateTime) -> Option<String> {
+    let (s, e) = (r.start?.naive_local(), r.end?.naive_local());
+    if r.is_all_day() || r.declined || e <= now {
+        return None;
+    }
+    // Whole minutes, rounded up: at 9:59:30 the 10:00 event is "in 1 min".
+    let mins = |t: chrono::NaiveDateTime| ((t - now).num_seconds() + 59) / 60;
+    let text = |m: i64| crate::when::length_text(now, now + Duration::minutes(m), false);
+    if s <= now {
+        Some(format!("ends in {}", text(mins(e))))
+    } else if s - now <= Duration::hours(12) {
+        Some(format!("in {}", text(mins(s))))
+    } else {
+        None
     }
 }
 
@@ -508,6 +568,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
         let [cal, list] =
             Layout::horizontal([Constraint::Length(CAL_WIDTH), Constraint::Min(10)]).areas(body);
         draw_mini_cal(frame, app, cal);
+        let [_, below_cal] =
+            Layout::vertical([Constraint::Length(MINI_CAL_HEIGHT), Constraint::Min(0)]).areas(cal);
+        draw_up_next(frame, app, below_cal);
         draw_event_list(frame, app, list);
         draw_week_strip(frame, app, strip);
     }
@@ -625,8 +688,8 @@ fn draw_mini_cal(frame: &mut Frame, app: &App, area: Rect) {
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(border))
         .style(Style::new().bg(SURFACE));
-    // Title, blank, weekday row, blank, 6 weeks, plus the border.
-    let [area, _] = Layout::vertical([Constraint::Length(12), Constraint::Min(0)]).areas(area);
+    let [area, _] =
+        Layout::vertical([Constraint::Length(MINI_CAL_HEIGHT), Constraint::Min(0)]).areas(area);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -663,6 +726,67 @@ fn draw_mini_cal(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
+/// The mini calendar's lines: title, blank, weekday row, blank, 6 weeks,
+/// plus the border.
+const MINI_CAL_HEIGHT: u16 = 12;
+
+/// Under the mini calendar: the event on now, or the next one.
+fn draw_up_next(frame: &mut Frame, app: &App, area: Rect) {
+    if area.height < 6 {
+        return;
+    }
+    let Some(r) = app.up_next() else {
+        return;
+    };
+    let now = r.phase(app.now) == Phase::Ongoing;
+    let width = area.width.saturating_sub(4) as usize;
+    let day = r.start.map(|s| s.date_naive()).unwrap_or(app.today);
+    let mut head = if now {
+        "NOW".to_string()
+    } else {
+        "UP NEXT".to_string()
+    };
+    if day != app.today {
+        head = format!("{head} · {}", crate::app::day_word(day, app.today));
+    }
+    let color = if now { SUCCESS } else { ACCENT };
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(PANEL))
+        .padding(Padding::horizontal(1))
+        .style(Style::new().bg(SURFACE))
+        .title(Line::styled(format!(" {head} "), bold().fg(color)));
+    let mut lines = vec![
+        Line::styled(ellipsize(&r.summary, width), bold().fg(FG)),
+        Line::styled(r.time_on(day), Style::new().fg(DIM)),
+    ];
+    if let Some(w) = row_when(r, app.now) {
+        lines.push(Line::styled(w, bold().fg(color)));
+    }
+    if let Some(m) = links::meeting_link(&r.event) {
+        let joinable = app.next_call().is_some_and(|c| c.id == r.id);
+        let text = if joinable {
+            format!("▶ {} · J joins", m.label)
+        } else {
+            format!("▶ {}", m.label)
+        };
+        lines.push(Line::styled(
+            ellipsize(&text, width),
+            Style::new().fg(SUCCESS),
+        ));
+    }
+    if let Some(p) = row_place(app, &r.event) {
+        lines.push(Line::styled(ellipsize(&p, width), Style::new().fg(DIM)));
+    }
+    let area = Rect {
+        height: area.height.min(lines.len() as u16 + 2),
+        ..area
+    };
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
 /// Cut `s` to `width` chars, ending in `…` if it was longer.
 fn ellipsize(s: &str, width: usize) -> String {
     if s.chars().count() <= width {
@@ -683,6 +807,12 @@ fn pad(s: String, width: usize) -> String {
     } else {
         s + &" ".repeat(width - n)
     }
+}
+
+/// How a row's extra detail is coloured.
+enum Extra {
+    Dim,
+    Warn,
 }
 
 fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
@@ -722,6 +852,10 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                 recurring,
                 clash,
                 kind,
+                place,
+                people,
+                answer,
+                when,
             } => {
                 let marker = if phase == Phase::Ongoing && !declined {
                     "● "
@@ -753,13 +887,70 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                     };
                 }
                 let warn = if clash && !declined { "⚠ " } else { "" };
-                let tag_w = tag.chars().count() + warn.chars().count();
+                // What else there is to say, most important first:
+                // (priority, text, kind of style). Lowest priority goes
+                // first when the line is too narrow.
+                let mut extra: Vec<(u8, String, Extra)> = Vec::new();
+                if let Some(a) = answer.filter(|_| !declined) {
+                    let k = if a == "not answered" {
+                        Extra::Warn
+                    } else {
+                        Extra::Dim
+                    };
+                    extra.push((2, a.to_string(), k));
+                }
+                if let Some(p) = place {
+                    extra.push((5, p, Extra::Dim));
+                }
+                if people > 0 {
+                    let s = if people == 1 { "" } else { "s" };
+                    extra.push((4, format!("{people} guest{s}"), Extra::Dim));
+                }
+                let when = when.filter(|_| !declined);
                 // One column goes to the colour bar.
                 let width = width.saturating_sub(1);
-                let room = width.saturating_sub(lead.chars().count() + tag_w + 1);
+                let lead_w = lead.chars().count();
+                let title_w = summary.chars().count().min(24);
+                // Parts after the tag are joined by " · " (the first one
+                // too, if there is a tag before it).
+                let has_tag = !tag.is_empty();
+                let sep = |i: usize| if i == 0 && !has_tag { "" } else { " · " };
+                let extras_w = |extra: &[(u8, String, Extra)]| {
+                    extra
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (_, t, _))| t.chars().count() + sep(i).chars().count())
+                        .sum::<usize>()
+                };
+                let fixed = |when: &Option<String>| {
+                    lead_w
+                        + 1
+                        + warn.chars().count()
+                        + tag.chars().count()
+                        + when.as_ref().map_or(0, |w| w.chars().count() + 4)
+                };
+                let mut when = when;
+                while title_w + fixed(&when) + extras_w(&extra) > width {
+                    let lowest = extra
+                        .iter()
+                        .enumerate()
+                        .max_by_key(|(_, e)| e.0)
+                        .map(|(i, _)| i);
+                    match lowest {
+                        Some(i) => {
+                            extra.remove(i);
+                        }
+                        None if when.is_some() => when = None,
+                        None => break,
+                    }
+                }
+                let tag_w = tag.chars().count() + warn.chars().count() + extras_w(&extra);
+                // Two spaces before it at least, two after.
+                let when_w = when.as_ref().map_or(0, |w| w.chars().count() + 4);
+                let room = width.saturating_sub(lead_w + tag_w + 1 + when_w);
                 let title = ellipsize(&summary, room);
                 let fill = " ".repeat(
-                    width.saturating_sub(lead.chars().count() + title.chars().count() + 1 + tag_w),
+                    width.saturating_sub(lead_w + title.chars().count() + 1 + tag_w + when_w),
                 );
                 let (time_style, text_style, tag_style) = if declined {
                     let base = if selected {
@@ -790,7 +981,7 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                         ),
                     }
                 };
-                vec![Line::from(vec![
+                let mut spans = vec![
                     bar,
                     Span::styled(lead, time_style),
                     Span::styled(title, text_style),
@@ -803,9 +994,30 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                             bold().fg(WARNING)
                         },
                     ),
-                    Span::styled(tag, tag_style),
-                    Span::styled(fill, text_style),
-                ])]
+                ];
+                spans.push(Span::styled(tag, tag_style));
+                for (i, (_, text, kind)) in extra.into_iter().enumerate() {
+                    let style = match kind {
+                        _ if declined => tag_style,
+                        _ if selected => bold().bg(PRIMARY).fg(BG_ON_PRIMARY),
+                        Extra::Warn => bold().fg(WARNING),
+                        Extra::Dim => Style::new().fg(DIM),
+                    };
+                    spans.push(Span::styled(sep(i), text_style));
+                    spans.push(Span::styled(text, style));
+                }
+                spans.push(Span::styled(fill, text_style));
+                if let Some(w) = when {
+                    let style = if selected {
+                        bold().bg(PRIMARY).fg(BG_ON_PRIMARY)
+                    } else if phase == Phase::Ongoing {
+                        bold().fg(SUCCESS)
+                    } else {
+                        Style::new().fg(ACCENT)
+                    };
+                    spans.push(Span::styled(format!("  {w}  "), style));
+                }
+                vec![Line::from(spans)]
             }
         })
         .collect();
@@ -1146,13 +1358,42 @@ fn draw_week_strip(frame: &mut Frame, app: &App, area: Rect) {
             width: WEEK_CELL_WIDTH,
             height: area.height.min(3),
         };
+        let mut lines = vec![Line::raw(""), Line::raw(text)];
+        if let Some(bar) = busy_bar(app, c.day) {
+            lines.push(Line::styled(
+                bar,
+                Style::new().fg(if c.today { ACCENT } else { DIM }),
+            ));
+        }
         frame.render_widget(
-            Paragraph::new(vec![Line::raw(""), Line::raw(text)])
+            Paragraph::new(lines)
                 .alignment(Alignment::Center)
                 .style(style),
             rect,
         );
     }
+}
+
+/// How busy a day is, for the week strip: `███░ 3h` (four blocks for a
+/// working day, hours rounded; nothing on a free day).
+pub fn busy_bar(app: &App, d: NaiveDate) -> Option<String> {
+    let mins = app.busy_minutes(d);
+    if mins == 0 {
+        return None;
+    }
+    let (start, end) = app.work_hours;
+    let day = (i64::from(end) - i64::from(start)).max(1) * 60;
+    let full = ((mins * 4 + day / 2) / day).clamp(1, 4) as usize;
+    let hours = if mins < 60 {
+        format!("{mins}m")
+    } else {
+        format!("{}h", (mins + 30) / 60)
+    };
+    Some(format!(
+        "{}{} {hours}",
+        "█".repeat(full),
+        "░".repeat(4 - full)
+    ))
 }
 
 fn draw_status(frame: &mut Frame, app: &App, area: Rect) {

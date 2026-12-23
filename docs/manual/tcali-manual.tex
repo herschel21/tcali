@@ -491,6 +491,10 @@ Figure~\ref{fig:day} shows TCALI's main screen. From top to bottom:
   \item[Month calendar] (left). A dot after a day, like \texttt{3\sym{·}},
         means there are events that day. The open day and today are
         highlighted.
+  \item[Up next] (under the month calendar). The event on now
+        (\shown{NOW}) or the next one (\shown{UP NEXT}): its time, how
+        long until it starts or ends, its call and its room or place. When
+        its call can be joined, it says \shown{J joins}.
   \item[Event list] (right): the open day.
         \begin{itemize}
           \item All-day events come first, then timed events in order.
@@ -502,13 +506,22 @@ Figure~\ref{fig:day} shows TCALI's main screen. From top to bottom:
           \item \texttt{\sym{↻}} marks a repeating event.
                 \texttt{\sym{▶} Meet}, \texttt{\sym{▶} Zoom} and so on mark an
                 event with a call you can join.
+          \item After the title: the call, your answer to an invitation
+                (\shown{\sym{✓} going}, \shown{maybe}, \shown{not answered}),
+                the room or place, and how many guests there are. At the
+                right, how long until it starts (\shown{in 25 min}, within
+                12 hours) or ends (\shown{ends in 10 min}). On a narrow
+                terminal the place goes first, then the guests, then your
+                answer.
           \item Events you declined are struck through.
           \item \texttt{\sym{⚠}} marks events of yours that overlap: a
                 clash. Events you declined or marked \emph{Free}, and
                 all-day events, don't count.
         \end{itemize}
   \item[Week strip] the seven days of the open week. Dots again mark days
-        with events.
+        with events, and a bar under each day shows how much of it is
+        taken: \texttt{███░ 6h} (four blocks for a full working day).
+        Events you declined or marked \emph{Free} don't count.
   \item[Status line] what TCALI is doing, or what just happened. When
         nothing else is showing, it tells you what's on now and next:
         \shown{Next: Design review at 11:00 (in 10 min) --- J joins Meet}.
