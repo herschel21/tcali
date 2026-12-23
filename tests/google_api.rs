@@ -738,6 +738,44 @@ fn guests_are_invited_and_merged_without_losing_answers() {
 }
 
 #[test]
+fn special_events_are_created_and_their_place_edited() {
+    let mock = Mock::start();
+    seed(&mock);
+    let (mut g, _) = client(&mock, "special");
+    g.list_calendars().unwrap();
+    mock.take_log();
+    let mut p = payload("Focus", false);
+    p.kind = tcali::model::Kind::FocusTime;
+    g.create_event(&p).unwrap();
+    let log = mock.take_log();
+    let body = log[0].json();
+    assert_eq!(body["eventType"], "focusTime");
+    assert!(body.get("attendees").is_none());
+
+    let mut p = payload("Office", false);
+    p.kind = tcali::model::Kind::Office;
+    p.location = Some("Building 4".into());
+    let ev = g.create_event(&p).unwrap();
+    let body = mock.take_log()[0].json();
+    assert_eq!(body["eventType"], "workingLocation");
+    assert_eq!(
+        body["workingLocationProperties"]["officeLocation"]["label"],
+        "Building 4"
+    );
+    assert!(body.get("location").is_none());
+
+    p.location = Some("Building 7".into());
+    g.update_event("me@example.com", &ev.id, &p).unwrap();
+    let log = mock.take_log();
+    let patch = log.last().unwrap().json();
+    assert!(patch.get("eventType").is_none());
+    assert_eq!(
+        patch["workingLocationProperties"]["officeLocation"]["label"],
+        "Building 7"
+    );
+}
+
+#[test]
 fn optional_guests_are_marked_and_unmarked() {
     let mock = Mock::start();
     seed(&mock);

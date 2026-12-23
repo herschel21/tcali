@@ -113,12 +113,21 @@ impl App {
                 );
                 f.has_call = links::meeting_link(&ev).map(|m| m.label);
                 f.set_guests(ev.guest_emails(), &ev.optional_emails());
-                f.location = TextInput::new(ev.location.as_deref().unwrap_or(""));
+                f.location = TextInput::new(
+                    ev.location
+                        .clone()
+                        .or_else(|| ev.working_place())
+                        .as_deref()
+                        .unwrap_or(""),
+                );
                 f.orig_location = f.location.value.clone();
                 f.reminder = ev.reminder();
                 f.orig_reminder = f.reminder;
                 f.color = ev.color_id.clone();
                 f.orig_color = f.color.clone();
+                f.kind = ev.kind();
+                f.primary = self.primary_id();
+                f.zone = self.zone.clone();
                 let rooms = self.event_rooms(&ev);
                 f.set_rooms(&rooms);
                 f.orig_span = f.parsed_start().zip(f.parsed_end());

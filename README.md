@@ -28,6 +28,8 @@
 - ✍️ **Type times like you'd say them.** `tomorrow 3pm`, `fri 10:30`, `+45m`.
 - ⚠️ **Spot double bookings.** Overlapping meetings are marked, and the form warns you before you book over something.
 - 🚪 **Book a meeting room.** Type `conf` in Location, see which rooms are free then, pick one.
+- 🏝️ **Out of office, focus time, working location.** Pick the kind in the new-event form. Out of office and focus time decline clashing invitations for you.
+- 🌍 **A second time zone.** Set where your colleagues are, see their time beside yours, and type `9am LA` to book in theirs.
 - 📋 **Copy a meeting to another day.** `D`, type `fri 3pm`, save. Same guests, place and notes, with its own Meet link.
 - 🔔 **Desktop reminders** a few minutes before each meeting.
 - 🔒 **Private.** It talks only to Google. There is no server in between and no account to make.
@@ -203,6 +205,8 @@ remind_minutes = 5       # reminder before each meeting (0 = off)
 agenda_days = 14         # how many days the agenda shows
 start_in_agenda = false  # open in the agenda instead of the day view
 meet_by_default = false  # tick "Google Meet" on new events
+second_zone = "America/Los_Angeles"  # show times there too
+second_zone_label = "LA"             # its short name: type "9am LA"
 
 # Groups you can add by name, as guests or in free time
 [groups]

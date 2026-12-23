@@ -17,6 +17,7 @@ impl App {
         if let Some(a) = s.start_in_agenda {
             self.agenda = a;
         }
+        self.zone = s.second_zone.clone();
         if let Some(m) = s.meet_by_default {
             self.meet_by_default = m;
         }

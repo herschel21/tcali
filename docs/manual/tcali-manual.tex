@@ -672,6 +672,34 @@ All-day & \typed{fri} \quad \typed{5 feb} \quad \typed{2026-02-05};
 \end{tabularx}
 \end{center}
 
+\subsubsection{Another time zone}\label{sec:zones}
+
+If you work with people in another time zone, name it in the settings
+(section~\ref{sec:settings}):
+
+\begin{shell}
+\begin{Verbatim}
+second_zone = "America/Los_Angeles"
+second_zone_label = "LA"
+\end{Verbatim}
+\end{shell}
+
+Their time is then shown beside yours: on the \shown{now} line, under the
+time in event details, on each free-time gap, in the week view's time
+column, and after the times you type in the form
+(\shown{→ Wed 04 Feb 2026, 22:30 · 09:00 LA}). When it is another day
+there, the day is shown too.
+
+To book in their time, end the time with the label: \typed{tomorrow 9am LA}
+in Start, \typed{10:30 LA} in End. TCALI works out the time in yours. A
+length such as \typed{+30m} works as usual. All-day events have no time
+zone.
+
+The zone is a name from the time-zone database, such as
+\texttt{Europe/London}, \texttt{Asia/Kolkata} or
+\texttt{America/New\_York}. Without a label, the city is used:
+\typed{9am new york}.
+
 \subsection{Guests}\label{sec:guests}
 
 You add guests by name. In \emph{Guests}, type the start of someone's name
@@ -774,6 +802,36 @@ The event's details show its room and its answer:
 it) or \shown{waiting for the room}. Editing an event keeps its rooms unless
 you change the room. A duplicated event (\key{D}) books the same room for
 its new time.
+
+\subsection{Out of office, focus time and working location}\label{sec:special}
+
+Google Calendar has three special kinds of event. In a new event's form,
+choose one under \shown{Kind} with \key{←} \key{→}:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.27\linewidth}X@{}}
+\toprule
+\textbf{Kind} & \textbf{What it does} \\ \midrule
+Out of office & Declines new invitations that clash with it. A whole
+                day off works too (tick \emph{All-day}): it is sent as
+                midnight to midnight, as Google requires. \\
+Focus time & Declines new invitations that clash, and sets your Google
+             Chat status to \emph{Do not disturb}. \\
+Working from home, from the office, elsewhere & Where you work that day.
+             Name the office or place in \shown{Location}. These show as
+             free, so they don't take up free time or count as clashes. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Google doesn't allow guests, a call, a room, a reminder or a colour on these
+events, so the form skips those fields. If you had already added some, the
+form says what will be left off. They can only go in your main calendar, and
+their kind can't be changed later; you can still change their time, title
+and, for a working location, the place.
+
+In the list they are tagged \shown{away}, \shown{focus}, \shown{home},
+\shown{office} or \shown{working elsewhere}, and their details show the kind.
 
 \subsection{Duplicating an event}
 
@@ -932,6 +990,8 @@ remind_minutes = 5       # reminder lead time in minutes (0 = off)
 agenda_days = 14         # days the agenda (A) shows, 1 to 62
 start_in_agenda = false  # open in the agenda instead of the day view
 meet_by_default = false  # new events start with Google Meet ticked
+second_zone = "America/Los_Angeles"  # also show times there
+second_zone_label = "LA" # its short name, to type "9am LA"
 
 # Groups you can add by name, as guests or in free time
 [groups]
@@ -1110,7 +1170,7 @@ Press \key{?} in TCALI for the same list.
                                      when you reach it) \\
   \key{[} \key{]} & move the time 15 minutes (all-day: a day) \\
   \key{←} \key{→} & on a time: edit it in place; on Calendar, Repeat,
-                    Reminder or Colour: choose \\
+                    Kind, Reminder or Colour: choose \\
   \key{Space} & toggle the switch you are on \\
   \key{a} \enspace \key{m} & all-day / Google Meet (when not in a text field) \\
   \key{Ctrl-U} & clear the field \\

@@ -8,7 +8,7 @@ use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, TimeZone, Utc}
 use serde_json::{Value, json};
 
 use crate::auth::{self, AuthError, Paths};
-use crate::model::{CalendarInfo, Event, EventPayload, EventTime, Reminder};
+use crate::model::{CalendarInfo, Event, EventPayload, EventTime, Kind, Reminder};
 
 /// Google Calendar API v3 root.
 pub const API_BASE: &str = "https://www.googleapis.com/calendar/v3";
@@ -407,7 +407,64 @@ pub fn event_body(p: &EventPayload, for_patch: bool) -> Result<Value, ApiError> 
             }
         });
     }
+    if p.kind.is_special() {
+        special_kind(&mut body, p, for_patch);
+    }
     Ok(body)
+}
+
+/// An out-of-office, focus-time or working-location event: its type and
+/// properties (Google can't change the type, so an edit only sends a
+/// working location's place). They take no guests, call, room or colour.
+fn special_kind(body: &mut Value, p: &EventPayload, for_patch: bool) {
+    if let Some(o) = body.as_object_mut() {
+        for k in [
+            "attendees",
+            "conferenceData",
+            "location",
+            "reminders",
+            "colorId",
+        ] {
+            o.remove(k);
+        }
+    }
+    let place = p.location.clone().unwrap_or_default();
+    if for_patch {
+        if p.kind.is_location() {
+            body["workingLocationProperties"] = working_location(p.kind, &place);
+        }
+        return;
+    }
+    body["eventType"] = json!(p.kind.event_type());
+    match p.kind {
+        Kind::OutOfOffice => {
+            body["outOfOfficeProperties"] = json!({
+                "autoDeclineMode": "declineOnlyNewConflictingInvitations",
+                "declineMessage": "Declined because I am out of office",
+            })
+        }
+        Kind::FocusTime => {
+            body["focusTimeProperties"] = json!({
+                "autoDeclineMode": "declineOnlyNewConflictingInvitations",
+                "chatStatus": "doNotDisturb",
+            })
+        }
+        Kind::Home | Kind::Office | Kind::Elsewhere => {
+            body["workingLocationProperties"] = working_location(p.kind, &place);
+            // Google needs these two for working locations.
+            body["transparency"] = json!("transparent");
+            body["visibility"] = json!("public");
+        }
+        Kind::Event => {}
+    }
+}
+
+fn working_location(kind: Kind, place: &str) -> Value {
+    match kind {
+        Kind::Home => json!({"type": "homeOffice", "homeOffice": {}}),
+        Kind::Office => json!({"type": "officeLocation", "officeLocation": {"label": place}}),
+        _ => json!({"type": "customLocation", "customLocation": {"label": place}}),
+    }
 }
 
 /// Unique id for a conference create request (Google dedupes on it).

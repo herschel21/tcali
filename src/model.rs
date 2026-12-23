@@ -79,6 +79,88 @@ pub struct Event {
     /// The event's own reminders (absent: the calendar's default).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminders: Option<Reminders>,
+    /// `default`, `outOfOffice`, `focusTime`, `workingLocation`, …
+    #[serde(default, rename = "eventType", skip_serializing_if = "Option::is_none")]
+    pub event_type: Option<String>,
+    /// For a working-location event: `{type: homeOffice | officeLocation |
+    /// customLocation, officeLocation: {label}, customLocation: {label}}`.
+    #[serde(
+        default,
+        rename = "workingLocationProperties",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub working_location: Option<serde_json::Value>,
+}
+
+/// What kind of event: an ordinary one, or one of Google's special ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Kind {
+    #[default]
+    Event,
+    /// Out of office: declines new invitations that clash.
+    OutOfOffice,
+    /// Focus time: declines new invitations that clash.
+    FocusTime,
+    /// Working location: from home, an office (named in Location), or
+    /// somewhere else (named in Location).
+    Home,
+    Office,
+    Elsewhere,
+}
+
+impl Kind {
+    /// The form's choices, in order.
+    pub const CHOICES: [Kind; 6] = [
+        Kind::Event,
+        Kind::OutOfOffice,
+        Kind::FocusTime,
+        Kind::Home,
+        Kind::Office,
+        Kind::Elsewhere,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Event => "Event",
+            Kind::OutOfOffice => "Out of office",
+            Kind::FocusTime => "Focus time",
+            Kind::Home => "Working from home",
+            Kind::Office => "Working from the office",
+            Kind::Elsewhere => "Working elsewhere",
+        }
+    }
+
+    /// Short, for the event list's tag.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Kind::Event => "",
+            Kind::OutOfOffice => "away",
+            Kind::FocusTime => "focus",
+            Kind::Home => "home",
+            Kind::Office => "office",
+            Kind::Elsewhere => "working elsewhere",
+        }
+    }
+
+    /// A working-location kind.
+    pub fn is_location(self) -> bool {
+        matches!(self, Kind::Home | Kind::Office | Kind::Elsewhere)
+    }
+
+    /// Google's own kind of event: no guests, Meet or rooms.
+    pub fn is_special(self) -> bool {
+        self != Kind::Event
+    }
+
+    /// Google's `eventType` for it.
+    pub fn event_type(self) -> &'static str {
+        match self {
+            Kind::Event => "default",
+            Kind::OutOfOffice => "outOfOffice",
+            Kind::FocusTime => "focusTime",
+            Kind::Home | Kind::Office | Kind::Elsewhere => "workingLocation",
+        }
+    }
 }
 
 /// Google's `reminders` on an event.
@@ -312,6 +394,37 @@ impl Event {
     }
 
     /// Marked "Free" in Google Calendar: doesn't block the time.
+    /// Its kind (special kinds TCALI doesn't know count as events).
+    pub fn kind(&self) -> Kind {
+        match self.event_type.as_deref() {
+            Some("outOfOffice") => Kind::OutOfOffice,
+            Some("focusTime") => Kind::FocusTime,
+            Some("workingLocation") => {
+                match self
+                    .working_location
+                    .as_ref()
+                    .and_then(|w| w.get("type"))
+                    .and_then(|t| t.as_str())
+                {
+                    Some("homeOffice") => Kind::Home,
+                    Some("officeLocation") => Kind::Office,
+                    _ => Kind::Elsewhere,
+                }
+            }
+            _ => Kind::Event,
+        }
+    }
+
+    /// A working location's place ("Building 4", "Café"), if named.
+    pub fn working_place(&self) -> Option<String> {
+        let w = self.working_location.as_ref()?;
+        ["officeLocation", "customLocation"]
+            .iter()
+            .find_map(|k| w.get(k)?.get("label")?.as_str())
+            .filter(|l| !l.trim().is_empty())
+            .map(str::to_string)
+    }
+
     pub fn shows_as_free(&self) -> bool {
         self.transparency.as_deref() == Some("transparent")
     }
@@ -422,6 +535,8 @@ pub struct EventPayload {
     pub color: Option<Option<String>>,
     /// Which of `guests` are optional (sent with them).
     pub optional: Vec<String>,
+    /// A special kind (only when creating: Google can't change it).
+    pub kind: Kind,
     /// Book this room (its address), replacing any rooms on the event;
     /// `Some(None)`: remove the rooms (`None`: leave them alone).
     pub room: Option<Option<String>>,

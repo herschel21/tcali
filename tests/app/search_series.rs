@@ -337,6 +337,8 @@ fn new_event_that_repeats_with_guests() {
     }
     assert!(render(&app, 100, 30).contains("‹ Weekly on Tuesday ›"));
     app.handle_key(key(KeyCode::Tab));
+    assert_eq!(form(&app).focus, FormField::Kind);
+    app.handle_key(key(KeyCode::Tab));
     assert_eq!(form(&app).focus, FormField::Guests);
     assert!(!render(&app, 100, 30).contains("Email guests"));
     press(&mut app, "sam@example.com, bob");
