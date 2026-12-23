@@ -68,6 +68,9 @@ impl App {
         // A copy gets its own call: never the original's link.
         f.meet = links::meeting_link(ev).is_some_and(|m| m.label == "Meet");
         f.guests = PeopleInput::from_emails(&ev.guest_emails());
+        for o in ev.optional_emails() {
+            f.guests.set_optional(&o, true);
+        }
         // The same room, booked for the new time.
         f.room = crate::rooms::rooms_of(ev)
             .into_iter()
@@ -379,6 +382,7 @@ impl App {
                 self.delete_event();
             }
             KeyCode::Char('D') => self.duplicate_event(),
+            KeyCode::Char('F') => self.follow_up(),
             _ => {}
         }
     }

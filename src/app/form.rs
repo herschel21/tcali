@@ -84,6 +84,8 @@ pub struct FormState {
     pub guests: PeopleInput,
     /// The guest list as loaded (to tell whether it changed).
     pub orig_guests: Vec<String>,
+    /// The optional ones among them, as loaded (lowercase).
+    pub orig_optional: Vec<String>,
     /// Email the guests on save.
     pub notify: bool,
     /// The user set `notify` themselves: stop following the guest list.
@@ -160,6 +162,7 @@ impl FormState {
             last_start: None,
             guests: PeopleInput::default(),
             orig_guests: Vec::new(),
+            orig_optional: Vec::new(),
             notify: true,
             notify_touched: false,
             repeat: Repeat::Never,
@@ -231,8 +234,12 @@ impl FormState {
 
     /// Fill in an existing event's guests (an edit emails nobody unless
     /// the guest list changes, or the user asks).
-    pub fn set_guests(&mut self, emails: Vec<String>) {
+    pub fn set_guests(&mut self, emails: Vec<String>, optional: &[String]) {
         self.guests = PeopleInput::from_emails(&emails);
+        for o in optional {
+            self.guests.set_optional(o, true);
+        }
+        self.orig_optional = self.guests.optional.clone();
         self.orig_guests = emails;
         self.notify = false;
     }
@@ -245,6 +252,7 @@ impl FormState {
             v
         };
         norm(&self.guests.emails()) != norm(&self.orig_guests)
+            || norm(&self.guests.optional_emails()) != norm(&self.orig_optional)
     }
 
     /// The "Email guests" switch applies (there are or were guests).
@@ -518,6 +526,7 @@ impl FormState {
             add_meet: self.meet && self.has_call.is_none(),
             calendar: self.calendar_id(),
             notify: self.notify && had_guests,
+            optional: self.guests.optional_emails(),
             guests: self.guests_changed().then_some(guests),
             repeat: self
                 .repeat_choosable()

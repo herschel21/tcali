@@ -738,6 +738,41 @@ fn guests_are_invited_and_merged_without_losing_answers() {
 }
 
 #[test]
+fn optional_guests_are_marked_and_unmarked() {
+    let mock = Mock::start();
+    seed(&mock);
+    let (mut g, _) = client(&mock, "optional");
+    g.list_calendars().unwrap();
+    mock.take_log();
+    let mut p = payload("Review", false);
+    p.guests = Some(vec!["sam@example.com".into(), "ana@example.com".into()]);
+    p.optional = vec!["ana@example.com".into()];
+    let ev = g.create_event(&p).unwrap();
+    let log = mock.take_log();
+    assert_eq!(
+        log[0].json()["attendees"],
+        json!([{"email": "sam@example.com"}, {"email": "ana@example.com", "optional": true}])
+    );
+    // Sam optional, Ana required: answers kept, marks swapped.
+    {
+        let mut st = mock.st();
+        let list = st.events.get_mut("me@example.com").unwrap();
+        let e = list.iter_mut().find(|e| e["id"] == ev.id.as_str()).unwrap();
+        e["attendees"][1]["responseStatus"] = json!("accepted");
+    }
+    p.optional = vec!["sam@example.com".into()];
+    g.update_event("me@example.com", &ev.id, &p).unwrap();
+    let log = mock.take_log();
+    assert_eq!(
+        log[1].json()["attendees"],
+        json!([
+            {"email": "sam@example.com", "optional": true},
+            {"email": "ana@example.com", "responseStatus": "accepted"},
+        ])
+    );
+}
+
+#[test]
 fn a_room_is_booked_changed_and_removed() {
     const A: &str = "c_a@resource.calendar.google.com";
     const B: &str = "c_b@resource.calendar.google.com";

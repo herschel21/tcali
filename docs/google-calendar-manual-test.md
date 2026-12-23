@@ -111,6 +111,21 @@ and delete them afterwards.
 - [ ] `e` → empty Location → save → no room on the event
 - [ ] `D` on it → `fri 3pm` → save → the copy books the same room
 
+### Optional guests, follow-up, week view
+- [ ] `n` → Guests: two people → `←` on one → `o` → shows `(optional)` →
+      save → web UI: that guest is optional
+- [ ] `e` on it → `←`, `o` (required again) → save → web UI: not optional,
+      answers kept
+- [ ] `F` on a meeting with guests → free time titled `Follow-up: …`,
+      times after the meeting that suit the (required) guests → `Enter` →
+      form `Follow-up: …` with the same guests, room and Meet → save → web
+      UI matches; the follow-up has its own Meet link
+- [ ] `w` → the week as a grid: events in the right columns and rows,
+      all-day ones on top, overlaps marked `⚠`, today's time shown
+- [ ] `[` `]` / `h` `l` move days and weeks; `j`/`k` select; `Enter` opens
+      details; `w` back to the day; `A` goes to the agenda
+- [ ] Small (80×24) and large terminals: the grid fits and stays readable
+
 ### Safety
 - [ ] No duplicate events after create → edit → refresh cycles
 - [ ] Existing personal events unchanged (spot-check a few in the web UI)

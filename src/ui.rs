@@ -301,6 +301,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         }
         (Some(Modal::Free(st)), _) if st.typing && st.with.sel.is_some() => vec![
             ("Backspace", "remove"),
+            ("o", "optional: not checked"),
             ("←/→", "choose"),
             ("type", "add more"),
         ],
@@ -340,6 +341,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         (Some(Modal::Form(f)), _) if f.focus == FormField::Guests && f.guests.sel.is_some() => {
             vec![
                 ("Backspace", "remove"),
+                ("o", "optional"),
                 ("←/→", "choose"),
                 ("type", "add more"),
                 ("Ctrl-G", "save as group"),
@@ -413,6 +415,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("e", "edit"),
                 ("d", "delete"),
                 ("D", "duplicate"),
+                ("F", "follow-up"),
                 ("j/k", "scroll"),
                 ("Esc", "close"),
             ]
@@ -424,6 +427,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("e", "edit"),
             ("d", "delete"),
             ("D", "duplicate"),
+            ("F", "follow-up"),
             ("j/k", "scroll"),
             ("Esc", "close"),
         ],
@@ -461,6 +465,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("h/l", "week"),
             ("t", "today"),
             ("A", if app.agenda { "day view" } else { "agenda" }),
+            ("w", if app.week { "day view" } else { "week" }),
             ("f", "free time"),
             ("c", "calendars"),
             ("Tab", "calendar"),
@@ -487,11 +492,20 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     draw_header(frame, app, header);
     draw_google_status(frame, app, google);
-    let [cal, list] =
-        Layout::horizontal([Constraint::Length(CAL_WIDTH), Constraint::Min(10)]).areas(body);
-    draw_mini_cal(frame, app, cal);
-    draw_event_list(frame, app, list);
-    draw_week_strip(frame, app, strip);
+    if app.week && app.focus == Focus::Events {
+        // The week takes the whole width, and the strip's lines too.
+        let area = Rect {
+            height: strip.bottom() - body.y,
+            ..body
+        };
+        draw_week(frame, app, area);
+    } else {
+        let [cal, list] =
+            Layout::horizontal([Constraint::Length(CAL_WIDTH), Constraint::Min(10)]).areas(body);
+        draw_mini_cal(frame, app, cal);
+        draw_event_list(frame, app, list);
+        draw_week_strip(frame, app, strip);
+    }
     draw_status(frame, app, status);
     draw_footer(frame, app, footer);
 
@@ -760,6 +774,271 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
         _ => 0,
     };
     frame.render_widget(Paragraph::new(lines).scroll((offset as u16, 0)), area);
+}
+
+/// Width of the week view's time column ("09:00 ").
+const WEEK_GUTTER: u16 = 6;
+
+/// An event's part of day `d`, local, as minutes from midnight.
+fn day_span(r: &crate::app::Row, d: NaiveDate) -> Option<(i64, i64)> {
+    let midnight = d.and_hms_opt(0, 0, 0)?;
+    let s = r.start?.naive_local().max(midnight);
+    let e = r.end?.naive_local().min(midnight + Duration::days(1));
+    (e > s).then(|| ((s - midnight).num_minutes(), (e - midnight).num_minutes()))
+}
+
+/// The week view: a column per day (Monday first), time down the side,
+/// all-day events on top. The open day's column and selected event are
+/// highlighted; overlapping events show `⚠`; today shows the time.
+fn draw_week(frame: &mut Frame, app: &App, area: Rect) {
+    let days = app.week_days();
+    let width = area.width as usize;
+    let col = ((area.width.saturating_sub(WEEK_GUTTER)) / 7).max(4) as usize;
+    let gutter = WEEK_GUTTER as usize;
+    let selected = app.selected_row().map(|r| r.id.clone());
+    let header_style = bold().bg(PANEL).fg(ACCENT);
+    let first = days[0].0;
+    let mut head = vec![Line::styled(
+        pad(
+            format!(
+                " WEEK · {} – {}",
+                first.format("%a %d %b"),
+                (first + Duration::days(6)).format("%a %d %b %Y")
+            ),
+            width,
+        ),
+        header_style,
+    )];
+    // Day names.
+    let mut spans = vec![Span::raw(" ".repeat(gutter))];
+    for (d, _) in &days {
+        let text = pad(format!(" {} {}", d.format("%a"), d.day()), col);
+        let style = if *d == app.selected_day {
+            bold().bg(PRIMARY).fg(FG)
+        } else if *d == app.today {
+            bold().fg(ACCENT)
+        } else {
+            Style::new().fg(DIM)
+        };
+        spans.push(Span::styled(ellipsize(&text, col), style));
+    }
+    head.push(Line::from(spans));
+    // All-day events: the first one per day, and how many more.
+    let all_day: Vec<Vec<&crate::app::Row>> = days
+        .iter()
+        .map(|(d, rows)| rows.iter().copied().filter(|r| r.all_day_on(*d)).collect())
+        .collect();
+    if all_day.iter().any(|v| !v.is_empty()) {
+        let mut spans = vec![Span::styled(
+            pad(" all".into(), gutter),
+            Style::new().fg(DIM),
+        )];
+        for (i, list) in all_day.iter().enumerate() {
+            let text = match list.first() {
+                None => String::new(),
+                Some(r) if list.len() == 1 => r.summary.clone(),
+                Some(r) => format!("{} +{}", r.summary, list.len() - 1),
+            };
+            let style = match list.first() {
+                Some(r) if Some(&r.id) == selected.as_ref() && days[i].0 == app.selected_day => {
+                    bold().bg(PRIMARY).fg(FG)
+                }
+                Some(r) => Style::new().fg(app
+                    .row_color(r)
+                    .map_or(ACCENT, |(r, g, b)| Color::Rgb(r, g, b))),
+                None => Style::new(),
+            };
+            spans.push(Span::styled(pad(ellipsize(&text, col - 1), col - 1), style));
+            spans.push(Span::raw(" "));
+        }
+        head.push(Line::from(spans));
+    }
+    // Timed parts of each day.
+    let timed: Vec<Vec<(&crate::app::Row, i64, i64)>> = days
+        .iter()
+        .map(|(d, rows)| {
+            rows.iter()
+                .copied()
+                .filter(|r| !r.all_day_on(*d))
+                .filter_map(|r| day_span(r, *d).map(|(s, e)| (r, s, e)))
+                .collect()
+        })
+        .collect();
+    let (ws, we) = app.work_hours;
+    let mut h0 = timed
+        .iter()
+        .flatten()
+        .map(|(_, s, _)| s / 60)
+        .min()
+        .map_or(ws as i64, |h| h.min(ws as i64));
+    let mut h1 = timed
+        .iter()
+        .flatten()
+        .map(|(_, _, e)| (e + 59) / 60)
+        .max()
+        .map_or(we as i64, |h| h.max(we as i64))
+        .min(24);
+    let grid_h = area.height.saturating_sub(head.len() as u16) as i64;
+    // Lines per hour: as many as fit (up to 4: quarter hours).
+    let per_hour = (grid_h / (h1 - h0).max(1)).clamp(1, 4);
+    // Room to spare: show more of the evening, then the morning.
+    for (limit, later) in [(22, true), (7, false), (24, true), (0, false)] {
+        while (h1 - h0 + 1) * per_hour <= grid_h {
+            if later && h1 < limit {
+                h1 += 1;
+            } else if !later && h0 > limit {
+                h0 -= 1;
+            } else {
+                break;
+            }
+        }
+    }
+    let hours = (h1 - h0).max(1);
+    let step = 60 / per_hour;
+    let slots = hours * per_hour;
+    let now_min = (app.now - app.today.and_hms_opt(0, 0, 0).expect("midnight")).num_minutes();
+    let mut grid = Vec::new();
+    // Per column: events whose title is already on a line.
+    let mut labelled: Vec<std::collections::HashSet<String>> =
+        vec![std::collections::HashSet::new(); 7];
+    for i in 0..slots {
+        let t0 = h0 * 60 + i * step;
+        let t1 = t0 + step;
+        let now_here = days.iter().any(|(d, _)| *d == app.today) && (t0..t1).contains(&now_min);
+        let gutter_text = if now_here {
+            Span::styled(
+                pad(format!("{:02}:{:02}", now_min / 60, now_min % 60), gutter),
+                bold().fg(ERROR),
+            )
+        } else if i % per_hour == 0 {
+            Span::styled(
+                pad(format!("{:02}:00", t0 / 60), gutter),
+                Style::new().fg(DIM),
+            )
+        } else {
+            Span::raw(" ".repeat(gutter))
+        };
+        let mut spans = vec![gutter_text];
+        for (c, (d, _)) in days.iter().enumerate() {
+            let here: Vec<&(&crate::app::Row, i64, i64)> = timed[c]
+                .iter()
+                .filter(|(_, s, e)| *s < t1 && t0 < *e)
+                .collect();
+            let cell_w = col - 1;
+            // An event starting on this line wins (the earliest, "+n" for
+            // more); else the one that started last.
+            let starting: Vec<_> = here
+                .iter()
+                .filter(|(_, s, _)| *s >= t0 || (i == 0 && *s < t0))
+                .collect();
+            let shown = starting
+                .first()
+                .map(|x| **x)
+                .or_else(|| here.iter().max_by_key(|(_, s, _)| *s).copied());
+            let Some((r, _, _)) = shown else {
+                let fill = if now_here && *d == app.today {
+                    Span::styled("─".repeat(cell_w), Style::new().fg(ERROR))
+                } else if *d == app.selected_day {
+                    Span::styled(" ".repeat(cell_w), Style::new().bg(SURFACE))
+                } else {
+                    Span::raw(" ".repeat(cell_w))
+                };
+                spans.push(fill);
+                spans.push(Span::raw(" "));
+                continue;
+            };
+            // The event's first line in this column carries its title.
+            let mark = if here.len() > 1 { "⚠" } else { "▌" };
+            // An event hidden behind another one gets its title on its
+            // first line of its own.
+            let text = if labelled[c].contains(&r.id) {
+                String::new()
+            } else {
+                labelled[c].insert(r.id.clone());
+                let more = match starting.len() {
+                    0 | 1 => String::new(),
+                    n => format!(" +{}", n - 1),
+                };
+                if cell_w >= 14 {
+                    let time = r.time_on(*d);
+                    format!(
+                        "{} {}{more}",
+                        time.split(' ').next().unwrap_or(""),
+                        r.summary
+                    )
+                } else {
+                    format!("{}{more}", r.summary)
+                }
+            };
+            let color = app
+                .row_color(r)
+                .map_or(ACCENT, |(r, g, b)| Color::Rgb(r, g, b));
+            let is_sel = Some(&r.id) == selected.as_ref() && *d == app.selected_day;
+            let text_style = if is_sel {
+                bold().bg(PRIMARY).fg(FG)
+            } else if r.declined {
+                Style::new().fg(DIM).add_modifier(Modifier::CROSSED_OUT)
+            } else if r.phase(app.now) == Phase::Past {
+                Style::new().fg(DIM)
+            } else {
+                Style::new().fg(FG)
+            };
+            let mark_style = if here.len() > 1 {
+                bold().fg(WARNING)
+            } else {
+                Style::new().fg(color)
+            };
+            let body = pad(ellipsize(&text, cell_w - 1), cell_w - 1);
+            spans.push(Span::styled(
+                mark,
+                if is_sel {
+                    mark_style.bg(PRIMARY)
+                } else {
+                    mark_style
+                },
+            ));
+            spans.push(Span::styled(body, text_style));
+            spans.push(Span::raw(" "));
+        }
+        grid.push(Line::from(spans));
+    }
+    // Scroll to the selected event, else now, else the start of the day.
+    let sel_slot = selected.as_ref().and_then(|id| {
+        let c = days.iter().position(|(d, _)| *d == app.selected_day)?;
+        let (_, s, _) = timed[c].iter().find(|(r, _, _)| &r.id == id)?;
+        Some((s - h0 * 60) / step)
+    });
+    let now_slot = days
+        .iter()
+        .any(|(d, _)| *d == app.today)
+        .then(|| (now_min - h0 * 60) / step);
+    let focus = sel_slot
+        .or(now_slot)
+        .unwrap_or((ws as i64 - h0) * per_hour)
+        .clamp(0, slots);
+    let offset = if slots > grid_h {
+        (focus - grid_h / 3).clamp(0, slots - grid_h)
+    } else {
+        0
+    };
+    let head_h = head.len() as u16;
+    frame.render_widget(
+        Paragraph::new(head),
+        Rect {
+            height: head_h.min(area.height),
+            ..area
+        },
+    );
+    if area.height > head_h {
+        frame.render_widget(
+            Paragraph::new(grid).scroll((offset as u16, 0)),
+            Rect {
+                y: area.y + head_h,
+                height: area.height - head_h,
+                ..area
+            },
+        );
+    }
 }
 
 fn draw_week_strip(frame: &mut Frame, app: &App, area: Rect) {
@@ -1230,6 +1509,17 @@ fn draw_people_input(
             bold().fg(ACCENT)
         };
         cells.extend(name.chars().map(|c| (c, style)));
+        if input.is_optional(email) {
+            let mark = style
+                .remove_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::ITALIC);
+            let mark = if input.sel == Some(i) && focused {
+                mark
+            } else {
+                mark.fg(DIM)
+            };
+            cells.extend(" (optional)".chars().map(|c| (c, mark)));
+        }
         // A comma after the last name only while adding more.
         let last = i + 1 == input.chosen.len();
         if !last || focused || !input.text.value.is_empty() {
@@ -1471,7 +1761,11 @@ fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
         area.height.saturating_sub(2),
     );
     frame.render_widget(Clear, rect);
-    let block = modal_block(PRIMARY).title(Line::styled(" Free time ", bold().fg(ACCENT)));
+    let title = match &st.follow_up {
+        Some(fu) => format!(" Follow-up: {} ", ellipsize(&fu.of, 40)),
+        None => " Free time ".to_string(),
+    };
+    let block = modal_block(PRIMARY).title(Line::styled(title, bold().fg(ACCENT)));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let [length, with, about, note, _, list] = Layout::vertical([
@@ -1510,7 +1804,7 @@ fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
         length,
     );
     let (ws, we) = app.work_hours;
-    let from = app.free_from();
+    let from = app.free_start(st);
     frame.render_widget(
         Paragraph::new(ellipsize(
             &format!(
@@ -1531,7 +1825,7 @@ fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
         .style(Style::new().fg(DIM)),
         about,
     );
-    let slots = app.free_slots_with(mins, &st.others_busy);
+    let slots = app.free_slots_for(st);
     let loading = app.range_loading(from.date(), FREE_DAYS);
     let mut msg = match (slots.is_empty(), loading) {
         _ if st.error.is_some() => st.error.clone().unwrap_or_default(),
@@ -1930,6 +2224,12 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
             if a.organizer {
                 spans.push(Span::styled("  organizer", Style::new().fg(DIM)));
             }
+            if a.optional {
+                spans.push(Span::styled(
+                    "  optional",
+                    Style::new().fg(DIM).add_modifier(Modifier::ITALIC),
+                ));
+            }
             lines.push(Line::from(spans));
         }
         if guests.len() > SHOWN {
@@ -1997,6 +2297,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("PgUp / PgDn", "page the mini calendar by month"),
             ("t  (g)", "today"),
             ("A", "agenda: two weeks in one list (A again: one day)"),
+            ("w", "week: a grid of the open week (w again: one day)"),
             ("Tab", "calendar grid (hjkl, Enter) → week strip → back"),
             ("Esc / Shift-Tab", "back to the event list"),
         ],
@@ -2009,6 +2310,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("J", "join the call on now or starting within 10 min"),
             ("n / e / d", "new / edit / delete"),
             ("D", "duplicate: a new event like the selected one"),
+            ("F", "follow-up: the next time its people are all free"),
             ("a", "quick add: \"Lunch with Sam tomorrow 1pm\""),
             ("/", "search titles, places, notes and guests"),
             ("f", "free time: gaps in your working hours to book"),
@@ -2026,6 +2328,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("w", "open the event in Google Calendar"),
             ("e / d", "edit / delete"),
             ("D", "duplicate: a new event like this one"),
+            ("F", "follow-up with the same people"),
             ("j / k", "scroll · Esc closes"),
         ],
     ),

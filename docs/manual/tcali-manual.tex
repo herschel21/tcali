@@ -689,8 +689,13 @@ offers the people you meet whose name or address starts with it.}
   \key{←} \key{→} & highlight one of the people added \\
   \key{Backspace} & remove the highlighted person (or, with none highlighted,
                     the last one) \\
+  \key{o} & make the highlighted person optional (\key{o} again: required) \\
   \key{Ctrl-G} & save everyone in the field as a group \\
 \end{keys}
+
+Optional guests are shown as \shown{Ana (optional)}, and Google lists them
+as optional in the invitation. Free time doesn't wait for optional people:
+their calendars aren't checked.
 
 The list comes from three places:
 \begin{itemize}
@@ -812,6 +817,21 @@ occurrence. Choose with \key{↑}/\key{↓} and press \key{Enter} to open that
 day with the event selected. Press \key{/} again later to get the same
 results back.
 
+\subsection{Week view}\label{sec:week}
+
+Press \key{w} to see the open day's week as a grid: a column for each day,
+Monday to Sunday, with the time down the side and all-day events on top.
+Events are drawn in their calendar's colour; where two overlap, the line is
+marked \sym{⚠} and both are named. On today, the time column shows the
+current time. On a small terminal each line is an hour; on a tall one, half
+or a quarter of an hour.
+
+The keys are those of the day view: \key{[}/\key{]} move to the day before or
+after (its column is highlighted), \key{h}/\key{l} a week,
+\key{j}/\key{k} move through that day's events, and \key{Enter}, \key{e},
+\key{D} and the rest act on the selected one. \key{w} again goes back to the
+day view; \key{A} switches to the agenda.
+
 \subsection{Agenda}\label{sec:agenda}
 
 Press \key{A} to see the next two weeks in one list, one heading per day
@@ -854,6 +874,16 @@ times Sam is busy.}
 When you pick a gap, the new event already has them as guests, with
 \emph{Email guests} on. Google only shares when someone is busy, never what
 they are doing.
+
+\subsubsection{Following up a meeting}
+
+To book the next meeting with the same people, select the meeting and press
+\key{F} (in the list or in its details). The free-time list opens with its
+guests already added, the length of the meeting, and only times after it.
+Optional guests are added but not checked. Pick a time with \key{Enter}: the
+new event is called \shown{Follow-up: Design review}, with the same guests
+(optional ones still optional), the same room, and a new Meet link if the
+meeting had one.
 
 \begin{warning}[``Can't see'']
 If a person's calendar isn't shared with you, for example someone outside
@@ -1051,6 +1081,9 @@ Press \key{?} in TCALI for the same list.
   \key{J} & join the call on now or starting within 10 minutes \\
   \key{n} \key{e} \key{d} & new / edit / delete \\
   \key{D} & duplicate: a new event like the selected one \\
+  \key{F} & follow-up: the next time its people are all free \\
+  \key{w} & week view (\key{w} again: one day) \\
+  \key{A} & agenda: two weeks in one list \\
   \key{a} & quick add in plain English \\
   \key{/} & search \\
   \key{f} & free time (\key{Tab} in it: with other people) \\
@@ -1067,6 +1100,7 @@ Press \key{?} in TCALI for the same list.
   \key{w} & open in Google Calendar \\
   \key{e} \key{d} & edit / delete \\
   \key{D} & duplicate \\
+  \key{F} & follow-up with the same people \\
   \key{j} \key{k} \enspace \key{Esc} & scroll \sym{·} close \\
 \end{keys}
 
@@ -1092,6 +1126,7 @@ Press \key{?} in TCALI for the same list.
   \key{Esc} & close the list \\
   \key{←} \key{→} & highlight a person added \\
   \key{Backspace} & remove the highlighted (or last) person \\
+  \key{o} & make the highlighted person optional \\
   \key{Ctrl-G} & save everyone in the field as a group \\
 \end{keys}
 
