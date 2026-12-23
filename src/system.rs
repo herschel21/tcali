@@ -1,5 +1,6 @@
-//! The few OS side effects the UI needs: open a URL, copy to the clipboard.
-//! Both stay silent on the terminal, which the TUI owns.
+//! The few OS side effects the UI needs: open a URL, copy to the clipboard,
+//! show a notification. All stay silent on the terminal, which the TUI owns.
+//! Linux, macOS and (where it is simple) Windows.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -17,6 +18,10 @@ pub fn open_url(url: &str) -> bool {
     let mut cmd = if cfg!(target_os = "windows") {
         let mut c = Command::new("rundll32");
         c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("open");
+        c.arg(url);
         c
     } else {
         let mut c = Command::new("xdg-open");
@@ -38,6 +43,8 @@ pub fn copy_to_clipboard(text: &str) -> &'static str {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let tools: &[(&str, &[&str])] = if cfg!(target_os = "windows") {
         &[("clip", &[])]
+    } else if cfg!(target_os = "macos") {
+        &[("pbcopy", &[])]
     } else if wayland {
         &[
             ("wl-copy", &[]),
@@ -79,11 +86,15 @@ fn pipe_to(tool: &str, args: &[&str], text: &str) -> bool {
     wrote && child.wait().is_ok_and(|s| s.success())
 }
 
-/// Desktop notification (notify-send).
+/// Desktop notification: `notify-send` on Linux, `osascript` on macOS.
 pub fn notify(title: &str, body: &str) -> bool {
     let mut cmd = if cfg!(target_os = "linux") {
         let mut c = Command::new("notify-send");
         c.args(notify_args(title, body));
+        c
+    } else if cfg!(target_os = "macos") {
+        let mut c = Command::new("osascript");
+        c.args(mac_notify_args(title, body));
         c
     } else {
         return false;
@@ -118,6 +129,30 @@ fn notify_args(title: &str, body: &str) -> Vec<String> {
     ]
 }
 
+/// `osascript` arguments. The script is fixed; the event text goes in as
+/// its arguments, never into the script, so an invite can't inject
+/// AppleScript. osascript reads options only up to the first plain
+/// argument, so the fixed `TCALI` before them keeps a title or body that
+/// starts with `-` from being read as an option. macOS shows notifications
+/// as plain text; control characters are dropped, line breaks kept.
+fn mac_notify_args(title: &str, body: &str) -> Vec<String> {
+    let body: String = body
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect();
+    vec![
+        "-e".into(),
+        "on run argv".into(),
+        "-e".into(),
+        "display notification (item 3 of argv) with title (item 2 of argv)".into(),
+        "-e".into(),
+        "end run".into(),
+        "TCALI".into(),
+        crate::links::printable(title),
+        body,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -138,5 +173,32 @@ mod tests {
             args[4],
             "10:00 – 11:00\n&lt;a href=\"https://evil.example\"&gt;Join&lt;/a&gt; &amp; &lt;img src=\"/x\"/&gt;"
         );
+    }
+
+    #[test]
+    fn mac_notification_text_is_never_script() {
+        let args = super::mac_notify_args(
+            "-e\x1b[2J",
+            "\" & (do shell script \"touch /tmp/x\") & \"\n10:00\x07",
+        );
+        // The script is fixed; nothing from the event is in it.
+        let script: Vec<&str> = args.chunks(2).take(3).map(|p| p[1].as_str()).collect();
+        assert_eq!(
+            script,
+            [
+                "on run argv",
+                "display notification (item 3 of argv) with title (item 2 of argv)",
+                "end run"
+            ]
+        );
+        assert!(args.chunks(2).take(3).all(|p| p[0] == "-e"));
+        // A plain argument first, so the title can't be read as an option.
+        assert_eq!(args[6], "TCALI");
+        assert_eq!(args[7], "-e[2J");
+        assert_eq!(
+            args[8],
+            "\" & (do shell script \"touch /tmp/x\") & \"\n10:00"
+        );
+        assert_eq!(args.len(), 9);
     }
 }

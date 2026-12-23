@@ -64,6 +64,30 @@ jobs:
             echo "::endgroup::"
           done
 
+  macos:
+    name: Tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The macOS-only code paths compile only here.
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests in four timezones
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tz in UTC Asia/Kolkata America/Los_Angeles Pacific/Kiritimati; do
+            echo "::group::TZ=$tz"
+            TZ="$tz" cargo test --locked
+            echo "::endgroup::"
+          done
+
   msrv:
     name: Oldest supported Rust
     runs-on: ubuntu-latest

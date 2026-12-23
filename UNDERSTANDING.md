@@ -15,7 +15,8 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
 - Build/run: `cargo run --release` (TUI), `cargo run --bin tcali-cli` (legacy CLI).
 - Tests: `cargo test` (~0.3 s, fully offline). `cargo clippy --all-targets` is clean.
 - CI (`.github/workflows/ci.yml`, GitHub only, i.e. the `public` mirror):
-  lint (fmt + clippy `-D warnings`), tests on ubuntu (Linux only, for now) with
+  lint (fmt + clippy `-D warnings`), tests on ubuntu and on macos-latest
+  (Apple silicon; clippy there too, for the macOS-only code) with
   TZ ∈ {UTC, Asia/Kolkata, America/Los_Angeles, Pacific/Kiritimati}, and
   MSRV 1.88 (`rust-version` in Cargo.toml; keep the two in step). Status:
   `https://api.github.com/repos/herschel21/tcali/actions/runs` (public).
@@ -31,8 +32,10 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   GitHub checks the tag against `version` in Cargo.toml and that
   `docs/releases/vX.Y.Z.md` exists, then tests on ubuntu, builds
   `tcali-linux-x86_64.tar.gz` (static musl: needs `musl-tools`, with
-  `CC_x86_64_unknown_linux_musl=musl-gcc` for aws-lc-sys; holds `tcali`,
-  `tcali-cli`), and runs
+  `CC_x86_64_unknown_linux_musl=musl-gcc` for aws-lc-sys) and, on
+  macos-latest, `tcali-macos-arm64.tar.gz` (Apple silicon; unsigned, so
+  it runs when fetched with curl, but a browser download is quarantined by
+  Gatekeeper); each holds `tcali` and `tcali-cli`. Then it runs
   `gh release create` with SHA256SUMS.txt and the notes file. The release
   jobs use no cache, run `cargo audit` before testing, and attest build
   provenance for the archives (`gh attestation verify FILE -R
@@ -69,7 +72,10 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   request without our `state`; every file TCALI writes goes through
   `auth::write_private` (0600, random `O_EXCL` temp, rename); event text
   printed outside ratatui goes through `links::printable`; notification
-  bodies are markup-escaped in `system::notify_args`; every frame ends
+  bodies are markup-escaped in `system::notify_args`, and on macOS
+  (`system::mac_notify_args`) the AppleScript is fixed and the event text
+  goes in only as its arguments, behind a plain `TCALI` argument so it is
+  never read as an option; every frame ends
   with `ui::scrub`, which takes `links::is_invisible_control` characters
   (bidi overrides, zero-width, separators) out of the screen cells only
   (ratatui drops control characters but keeps these; event data is not
@@ -95,7 +101,9 @@ src/
 ├── people.rs       # People index: attendees ranked, groups, domain guess
 ├── links.rs        # meeting_link (call URL + provider), phone_entries,
 │                   #   other_links, extract_urls, plain_text (HTML descriptions)
-├── system.rs       # open_url (http/https only), copy_to_clipboard
+├── system.rs       # open_url (http/https only), copy_to_clipboard, notify:
+│                   #   Linux xdg-open/wl-copy|xclip|xsel/notify-send,
+│                   #   macOS open/pbcopy/osascript
 ├── auth.rs         # Paths, Token (google-auth token.json format), auth_state,
 │                   #   get_access_token (refresh / browser flow), save 0600,
 │                   #   calendars.json (shown/hidden choices)
@@ -391,6 +399,12 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   such a start there, and such an end against the start as it is there.
   Shown in the now line, details, form previews, free time (wider box) and
   the week view's time column (gutter doubled).
+- **256 colours** (`ui.rs`): the UI draws in true colour only. On macOS's
+  Terminal (`TERM_PROGRAM=Apple_Terminal`, unless `COLORTERM` is
+  `truecolor`/`24bit`; `ui::only_256_colours`, decided once in `main::run`),
+  each frame then goes through `ui::to_256_colours`, which swaps every
+  `Color::Rgb` for the nearest xterm-256 index (`nearest_256`: the 6×6×6
+  cube or the grey ramp).
 - **Main screen extras** (`ui.rs`). List rows (`ListLine::Row`) also
   carry `place` (`row_place`: the room's name, else the location up to its
   first comma, never a link), `people` (`guest_emails().len()`), `answer`

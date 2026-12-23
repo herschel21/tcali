@@ -542,6 +542,51 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
 
 // -- drawing -------------------------------------------------------------------
 
+/// Whether the terminal shows only 256 colours: macOS's own Terminal, unless
+/// `COLORTERM` says it can do more. Other terminals get true colour.
+pub fn only_256_colours(term_program: Option<&str>, colorterm: Option<&str>) -> bool {
+    term_program == Some("Apple_Terminal") && !matches!(colorterm, Some("truecolor" | "24bit"))
+}
+
+/// Swap every true colour in the frame for the nearest of the terminal's
+/// 256 (the 6×6×6 cube or the grey ramp), for terminals that have no more.
+pub fn to_256_colours(buf: &mut Buffer) {
+    for cell in buf.content.iter_mut() {
+        cell.fg = nearest_256(cell.fg);
+        cell.bg = nearest_256(cell.bg);
+    }
+}
+
+/// The nearest of the 256 colours to a true colour; other colours stay.
+pub fn nearest_256(c: Color) -> Color {
+    let Color::Rgb(r, g, b) = c else {
+        return c;
+    };
+    const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let near = |v: u8| -> usize {
+        (0..6)
+            .min_by_key(|&i| (STEPS[i] as i32 - v as i32).abs())
+            .unwrap_or(0)
+    };
+    let dist = |(x, y, z): (u8, u8, u8)| -> i32 {
+        let d = |a: u8, b: u8| (a as i32 - b as i32).pow(2);
+        d(x, r) + d(y, g) + d(z, b)
+    };
+    let (ri, gi, bi) = (near(r), near(g), near(b));
+    let cube = (STEPS[ri], STEPS[gi], STEPS[bi]);
+    let cube_index = 16 + 36 * ri + 6 * gi + bi;
+    // The grey ramp: 24 greys from 8 to 238.
+    let avg = (r as i32 + g as i32 + b as i32) / 3;
+    let gi_ = ((avg - 8 + 5) / 10).clamp(0, 23);
+    let grey = (8 + 10 * gi_) as u8;
+    let index = if dist((grey, grey, grey)) < dist(cube) {
+        232 + gi_ as usize
+    } else {
+        cube_index
+    };
+    Color::Indexed(index as u8)
+}
+
 pub fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     frame.render_widget(Block::new().style(Style::new().bg(BG).fg(FG)), area);
