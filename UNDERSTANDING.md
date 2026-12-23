@@ -232,8 +232,8 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   UI: `draw_people_input` (names in accent, `sel` reversed; the naming
   prompt) and `draw_suggestions`. Details and free time's "Can't see" use
   `person_label` when Google gives no name.
-- **Form layout:** `ui::form_layout` — 19 rows; when the terminal is short
-  the error line and buttons stay pinned at the bottom and the 16 field
+- **Form layout:** `ui::form_layout` — 22 rows; when the terminal is short
+  the error line and buttons stay pinned at the bottom and the 19 field
   rows scroll to keep `focus_rows(focus)` visible (`▲ more` / `▼ more` in
   the border).
 - **Search** (`/` → `Modal::Search(SearchState)` → `Job::Search` over the
@@ -290,7 +290,30 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   in `description`. `events.list` already returns these fields; no extra
   request. URLs from events are untrusted (other people's invites):
   `system::open_url` refuses anything but http/https. PATCH bodies never
-  include conferenceData/hangoutLink/location, so edits keep the call.
+  include conferenceData/hangoutLink, and location only when the user
+  changed it, so edits keep the call.
+- **Location, reminder, colour** (form fields `Location`, `Reminder`,
+  `Color`). The form keeps what was loaded (`orig_location`,
+  `orig_reminder`, `orig_color`); `validate` puts a field in the
+  `EventPayload` only when it changed (`location: Option<String>`,
+  `reminder: Option<Reminder>`, `color: Option<Option<String>>`, where
+  `Some(None)` = back to the calendar's colour), so an edit never rewrites
+  what it didn't touch. `model::Reminder` = `Default | Off | Before(min)`;
+  `Event::reminder()` reads Google's `reminders` and gives `None` for what
+  the form can't show (several overrides, or email only): the form shows
+  "As set in Google" and keeps them. The event's own time (e.g. 20 min)
+  stays a choice while cycling. Colours: `colorId` 1–11,
+  `model::EVENT_COLOR_NAMES` / `event_color`.
+- **Clashes** (`app/free.rs`): `busy_rows` = the rows free time counts as
+  busy (yours, timed, not declined, not "Free"). `clashes(start, end,
+  except)` = those overlapping, deduped by id; `row_clashes` gives the `⚠`
+  in the list; `form_clash` the warning on the form's error line (only when
+  there is no error; saving is never blocked; an edited event is excluded).
+- **Duplicate** (`D`, list or details → `App::duplicate_event`): a *new*
+  form (`editing: None`) from the row's event: title, times, description,
+  location, guests, reminder, colour, same calendar when writable. A Meet
+  call becomes `meet = true` (a new link on save), never the old link; the
+  start is selected so typing a day/time moves it and keeps the length.
 - Rows keep the whole API `Event` (`Row::event`) for the details panel.
 - Focus: `Focus::{Events, Calendar, Strip}`. Calendar/Strip handle their own
   keys first and fall through to the global keymap for the rest (so n/e/d/r/q
@@ -329,6 +352,13 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   `singleEvents=true` every occurrence of a series is a hit (hence the
   page cap and the folding).
 - `attendees` is replaced wholesale on PATCH: always merge with a fresh copy.
+- `reminders`: `{useDefault: true}` = the calendar's default;
+  `{useDefault: false, overrides: []}` = none; overrides are
+  `{method: popup|email, minutes}`. PATCHing back to the default sends
+  `overrides: null`, since Google refuses `useDefault` with overrides.
+  (Not yet checked live.)
+- `colorId: null` in a PATCH goes back to the calendar's colour (not yet
+  checked live).
 - A series' `UNTIL` must be UTC (`…Z`) for timed events (RFC 5545, when
   `DTSTART` has a zone), a date for all-day ones; `COUNT` and `UNTIL` can't
   both be set.

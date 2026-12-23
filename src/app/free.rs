@@ -64,6 +64,68 @@ impl App {
         }
     }
 
+    /// Events that take up your time: timed, on your own calendars, not
+    /// declined and not marked "Free" (free time and clashes use these).
+    fn busy_rows(&self) -> Vec<&Row> {
+        self.my_rows()
+            .into_iter()
+            .filter(|r| Self::blocks(r))
+            .collect()
+    }
+
+    fn blocks(r: &Row) -> bool {
+        !r.declined && !r.is_all_day() && !r.event.shows_as_free() && r.start.is_some()
+    }
+
+    /// Your busy events overlapping `[start, end)`, apart from `except`
+    /// (the event itself), each once.
+    pub fn clashes(
+        &self,
+        start: NaiveDateTime,
+        end: NaiveDateTime,
+        except: Option<&str>,
+    ) -> Vec<&Row> {
+        let mut seen = HashSet::new();
+        self.busy_rows()
+            .into_iter()
+            .filter(|r| Some(r.id.as_str()) != except)
+            .filter(|r| match (r.start, r.end) {
+                (Some(s), Some(e)) => s.naive_local() < end && start < e.naive_local(),
+                _ => false,
+            })
+            .filter(|r| seen.insert(r.id.as_str()))
+            .collect()
+    }
+
+    /// Does this event of yours overlap another (`⚠` in the list)?
+    pub fn row_clashes(&self, r: &Row) -> bool {
+        if !self.is_mine(&r.calendar) || !Self::blocks(r) {
+            return false;
+        }
+        match (r.start, r.end) {
+            (Some(s), Some(e)) => !self
+                .clashes(s.naive_local(), e.naive_local(), Some(&r.id))
+                .is_empty(),
+            _ => false,
+        }
+    }
+
+    /// The form's times overlap your other events: a warning to show.
+    pub fn form_clash(&self, f: &FormState) -> Option<String> {
+        if f.all_day {
+            return None;
+        }
+        let start = f.parsed_start()?;
+        let end = f.parsed_end().filter(|e| *e > start)?;
+        let found = self.clashes(start, end, f.editing.as_deref());
+        let first = found.first()?;
+        let what = format!("{} ({})", first.summary, first.time_display);
+        Some(match found.len() {
+            1 => format!("⚠ Clashes with {what}"),
+            n => format!("⚠ Clashes with {what} and {} more", n - 1),
+        })
+    }
+
     /// Gaps of at least `mins` minutes in your working hours on weekdays,
     /// over [`FREE_DAYS`] days from [`App::free_from`]. Busy = timed events
     /// on your own calendars that you haven't declined and that aren't
@@ -80,9 +142,8 @@ impl App {
     ) -> Vec<Slot> {
         let len = Duration::minutes(mins);
         let mut busy: Vec<(NaiveDateTime, NaiveDateTime)> = self
-            .my_rows()
+            .busy_rows()
             .into_iter()
-            .filter(|r| !r.declined && !r.is_all_day() && !r.event.shows_as_free())
             .filter_map(|r| Some((r.start?.naive_local(), r.end?.naive_local())))
             .chain(others.iter().copied())
             .collect();

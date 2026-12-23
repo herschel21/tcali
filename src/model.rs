@@ -76,6 +76,87 @@ pub struct Event {
     /// `transparent`: shown as "Free" — doesn't block time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transparency: Option<String>,
+    /// The event's own reminders (absent: the calendar's default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reminders: Option<Reminders>,
+}
+
+/// Google's `reminders` on an event.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct Reminders {
+    #[serde(default, rename = "useDefault")]
+    pub use_default: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<ReminderOverride>,
+}
+
+/// One reminder: `popup` or `email`, this many minutes before the start.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct ReminderOverride {
+    #[serde(default)]
+    pub method: String,
+    #[serde(default)]
+    pub minutes: u32,
+}
+
+/// The reminder the form offers: the calendar's default, none, or one
+/// notification some minutes before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Reminder {
+    #[default]
+    Default,
+    Off,
+    Before(u32),
+}
+
+impl Reminder {
+    /// The form's choices, in order.
+    pub const CHOICES: [Reminder; 9] = [
+        Reminder::Default,
+        Reminder::Before(0),
+        Reminder::Before(5),
+        Reminder::Before(10),
+        Reminder::Before(15),
+        Reminder::Before(30),
+        Reminder::Before(60),
+        Reminder::Before(24 * 60),
+        Reminder::Off,
+    ];
+
+    pub fn label(self) -> String {
+        match self {
+            Reminder::Default => "Calendar's default".into(),
+            Reminder::Off => "None".into(),
+            Reminder::Before(0) => "At the start".into(),
+            Reminder::Before(m) if m % (24 * 60) == 0 => {
+                let d = m / (24 * 60);
+                format!("{d} day{} before", if d == 1 { "" } else { "s" })
+            }
+            Reminder::Before(m) if m % 60 == 0 => format!("{} h before", m / 60),
+            Reminder::Before(m) => format!("{m} min before"),
+        }
+    }
+}
+
+/// Google's names for its event colours (`colorId` 1–11).
+pub const EVENT_COLOR_NAMES: [&str; 11] = [
+    "Lavender",
+    "Sage",
+    "Grape",
+    "Flamingo",
+    "Banana",
+    "Tangerine",
+    "Peacock",
+    "Graphite",
+    "Blueberry",
+    "Basil",
+    "Tomato",
+];
+
+/// The name of event colour `id` ("11" → "Tomato").
+pub fn event_color_name(id: &str) -> Option<&'static str> {
+    let i: usize = id.parse().ok()?;
+    EVENT_COLOR_NAMES.get(i.checked_sub(1)?).copied()
 }
 
 /// One calendar from the user's calendar list.
@@ -238,6 +319,20 @@ impl Event {
     }
 
     /// Guests' email addresses, without you and without rooms.
+    /// The event's reminder as the form shows it; `None` when it has
+    /// reminders the form can't show (several, or by email only).
+    pub fn reminder(&self) -> Option<Reminder> {
+        match &self.reminders {
+            None => Some(Reminder::Default),
+            Some(r) if r.use_default => Some(Reminder::Default),
+            Some(r) => match &r.overrides[..] {
+                [] => Some(Reminder::Off),
+                [one] if one.method == "popup" => Some(Reminder::Before(one.minutes)),
+                _ => None,
+            },
+        }
+    }
+
     pub fn guest_emails(&self) -> Vec<String> {
         self.attendees
             .iter()
@@ -306,6 +401,13 @@ pub struct EventPayload {
     pub notify: bool,
     /// Make it repeat: an `RRULE:` line (`None`: leave it alone).
     pub repeat: Option<String>,
+    /// Set the location: a room, an address or a link (`None`: leave it
+    /// alone, so an edit can't lose a call link kept there).
+    pub location: Option<String>,
+    /// Set the reminder (`None`: leave it alone).
+    pub reminder: Option<Reminder>,
+    /// Set the colour: `Some(None)` = the calendar's (`None`: leave it).
+    pub color: Option<Option<String>>,
 }
 
 /// How a new event repeats (the form's choices, like Google's).

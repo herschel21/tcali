@@ -72,6 +72,25 @@ and delete them afterwards.
 - [ ] An event created in the web UI in another timezone shows local times in
       TCALI, and opening + saving it with `e` does not move it
 
+### Location, reminder, colour, duplicate, clashes
+- [ ] `n` → Location `Room 4`, Reminder `10 min before`, Colour `Tomato` →
+      save → web UI: the place, a 10-minute notification, the red colour
+- [ ] `e` on it → the form shows all three → change only the title → save →
+      web UI: place, reminder and colour unchanged
+- [ ] `e` → clear Location, Reminder back to `Calendar's default`, Colour back
+      to `Calendar's` → save → web UI: no place, the default notification,
+      the calendar's colour
+- [ ] An event made in the web UI with two notifications → `e` shows
+      `As set in Google` → save → both are still there
+- [ ] An event with a Zoom link in its location → `e` → change the title →
+      save → the link is still in the location, `o` still joins
+- [ ] `D` on a meeting with guests and Meet → `fri 3pm` → save → a new event
+      with the same guests, a *different* Meet link; the original unchanged
+- [ ] Two overlapping events of yours → both show `⚠`; declining one removes
+      the marks
+- [ ] `n` at a time that overlaps → `⚠ Clashes with …` above the buttons;
+      saving still works
+
 ### Safety
 - [ ] No duplicate events after create → edit → refresh cycles
 - [ ] Existing personal events unchanged (spot-check a few in the web UI)

@@ -25,6 +25,8 @@
 - 👥 **Add people by name.** Type `pri` and pick *Priya Sharma*. No more copying email addresses.
 - 🔍 **Find a free slot with colleagues.** TCALI checks everyone's calendars and lists only the times that suit all of you.
 - ✍️ **Type times like you'd say them.** `tomorrow 3pm`, `fri 10:30`, `+45m`.
+- ⚠️ **Spot double bookings.** Overlapping meetings are marked, and the form warns you before you book over something.
+- 📋 **Copy a meeting to another day.** `D`, type `fri 3pm`, save. Same guests, place and notes, with its own Meet link.
 - 🔔 **Desktop reminders** a few minutes before each meeting.
 - 🔒 **Private.** It talks only to Google. There is no server in between and no account to make.
 
@@ -145,6 +147,7 @@ Back in the terminal, your calendar loads. That's it 🎉 Press `?` at any time 
 | `n` | new event |
 | `a` | quick add in plain English: `Lunch with Sam tomorrow 1pm` |
 | `e` `d` | edit / delete |
+| `D` | duplicate: a new event like the selected one |
 | `A` | agenda: the next two weeks |
 | `f` | find free time (`Tab` to add people) |
 | `/` | search |

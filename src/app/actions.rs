@@ -36,6 +36,50 @@ impl App {
         );
     }
 
+    /// `D`: a new event filled in from the selected one (or the one in
+    /// details): title, times, place, notes, guests, reminder and colour,
+    /// with a new Meet link if it had one. Change the day or time, save.
+    pub fn duplicate_event(&mut self) {
+        let row = match &self.modal {
+            Some(Modal::Details(d)) => Some(d.row.clone()),
+            _ => self.selected_row().cloned(),
+        };
+        let Some(r) = row else {
+            return self.set_status("Select an event to copy first.", false);
+        };
+        let ev = &r.event;
+        let (start, end, all_day) = model::form_fields_for(ev);
+        let mut f = FormState::new(
+            ev.summary.as_deref().unwrap_or(""),
+            &start,
+            &end,
+            ev.description.as_deref().unwrap_or(""),
+            all_day,
+            None,
+            self.today,
+            self.writable_choices(),
+        );
+        if let Some(i) = f.calendars.iter().position(|c| c.0 == r.calendar) {
+            f.calendar = i;
+        }
+        f.location = TextInput::new(ev.location.as_deref().unwrap_or(""));
+        f.reminder = ev.reminder().or(Some(model::Reminder::Default));
+        f.color = ev.color_id.clone();
+        // A copy gets its own call: never the original's link.
+        f.meet = links::meeting_link(ev).is_some_and(|m| m.label == "Meet");
+        f.guests = PeopleInput::from_emails(&ev.guest_emails());
+        f.focus = FormField::Start;
+        f.start.select_all();
+        self.modal = Some(Modal::Form(f));
+        self.set_status(
+            format!(
+                "Copy of \"{}\": change the day or time, then save.",
+                r.summary
+            ),
+            false,
+        );
+    }
+
     pub fn delete_event(&mut self) {
         let Some(r) = self.writable_selection() else {
             return;
@@ -328,6 +372,7 @@ impl App {
                 self.modal = None;
                 self.delete_event();
             }
+            KeyCode::Char('D') => self.duplicate_event(),
             _ => {}
         }
     }
