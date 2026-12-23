@@ -16,7 +16,10 @@ fn main() -> std::io::Result<()> {
         println!("tcali {}", tcali::VERSION);
         return Ok(());
     }
-    let (paths, move_to) = Paths::locate();
+    let Some((paths, left_behind)) = Paths::locate() else {
+        eprintln!("No home folder: set TCALI_DIR to the folder for TCALI's files.");
+        std::process::exit(1);
+    };
     if std::env::args().any(|a| a == "--dir") {
         println!("{}", paths.dir.display());
         return Ok(());
@@ -27,6 +30,7 @@ fn main() -> std::io::Result<()> {
             paths.dir.display()
         );
     }
+    let permissions = paths.tighten();
     let app_dir = paths.dir.clone();
 
     let worker_paths = paths.clone();
@@ -89,12 +93,10 @@ fn main() -> std::io::Result<()> {
             n => format!(" (and {} more)", n - 1),
         };
         app.notice = Some(format!("settings.toml {first}{more}"));
-    } else if let Some(to) = move_to {
-        app.notice = Some(format!(
-            "Your TCALI files are in the old folder {}. Move them to {} (or set TCALI_DIR).",
-            app_dir.display(),
-            to.display()
-        ));
+    } else if let Some(warning) = permissions {
+        app.notice = Some(format!("Private files: {warning}"));
+    } else if let Some(old) = left_behind {
+        app.notice = Some(tcali::auth::left_behind_notice(&old, &app_dir));
     }
     let result = run(
         &mut terminal,

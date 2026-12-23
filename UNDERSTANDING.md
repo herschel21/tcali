@@ -36,13 +36,23 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
 - The app folder (`credentials.json`, `token.json`, `calendars.json`,
   `settings.toml`, `cache.json`) is `auth::choose_dir`: `$TCALI_DIR`, else
   `standard_dir()` (`$XDG_CONFIG_HOME|~/.config/tcali`; Windows
-  `%APPDATA%\tcali`); but if
-  that has no credentials/token and the crate root
-  (`env!("CARGO_MANIFEST_DIR")`, where versions ≤ 0.3 kept them) does, the
-  crate root is used and a notice says where to move them. `Paths::create_dir`
-  makes it 0700 at start. `tcali --dir` prints it. The crate root's files are
-  gitignored; they exist on the maintainer's machine, so **never** run the
-  binary without `TCALI_DIR` (it would use the real token).
+  `%APPDATA%\tcali`); no home and no `TCALI_DIR` → exit with a message.
+  The crate root (`env!("CARGO_MANIFEST_DIR")`, where versions ≤ 0.3 kept
+  the files) is **never read** (secrets don't belong in a source tree); if
+  the files are still there and not in the standard folder, a notice says
+  where to move them. `Paths::create_dir` makes the folder 0700 at start;
+  `Paths::tighten` makes the private files 0600 and warns if the folder is
+  open to others. `tcali --dir` prints it. The maintainer's real token lives
+  in `~/.config/tcali`, so **never** run the binary without `TCALI_DIR`
+  (it would use the real token).
+- Security rules: OAuth endpoints are pinned to
+  Google's (`GOOGLE_AUTH_URIS` / `GOOGLE_TOKEN_URIS`; whatever
+  `credentials.json` / `token.json` say; tests override the token server
+  with `GoogleCalendar::with_token_server`); the OAuth callback ignores any
+  request without our `state`; every file TCALI writes goes through
+  `auth::write_private` (0600, random `O_EXCL` temp, rename); event text
+  printed outside ratatui goes through `links::printable`; notification
+  bodies are markup-escaped in `system::notify_args`.
 
 ## File map
 

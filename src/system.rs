@@ -83,13 +83,7 @@ fn pipe_to(tool: &str, args: &[&str], text: &str) -> bool {
 pub fn notify(title: &str, body: &str) -> bool {
     let mut cmd = if cfg!(target_os = "linux") {
         let mut c = Command::new("notify-send");
-        c.args([
-            "--app-name=TCALI",
-            "--icon=x-office-calendar",
-            "--",
-            title,
-            body,
-        ]);
+        c.args(notify_args(title, body));
         c
     } else {
         return false;
@@ -101,11 +95,48 @@ pub fn notify(title: &str, body: &str) -> bool {
         .is_ok()
 }
 
+/// `notify-send` arguments. Event text comes from other people's invites,
+/// and most notification daemons read the body as markup (links, images,
+/// hidden text), so the body is escaped; the title is shown as plain text.
+/// Control characters go from both; the body keeps its line breaks.
+fn notify_args(title: &str, body: &str) -> Vec<String> {
+    let clean = |s: &str| -> String {
+        s.chars()
+            .filter(|c| *c == '\n' || !c.is_control())
+            .collect()
+    };
+    let body = clean(body)
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    vec![
+        "--app-name=TCALI".into(),
+        "--icon=x-office-calendar".into(),
+        "--".into(),
+        crate::links::printable(title),
+        body,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
     fn refuses_non_web_urls() {
         assert!(!super::open_url("file:///etc/passwd"));
         assert!(!super::open_url("not a url"));
+    }
+
+    #[test]
+    fn notification_text_is_never_markup() {
+        let args = super::notify_args(
+            "Sync\x1b[2J",
+            "10:00 – 11:00\n<a href=\"https://evil.example\">Join</a> & <img src=\"/x\"/>\x07",
+        );
+        assert_eq!(args[2], "--", "event text is never an option");
+        assert_eq!(args[3], "Sync[2J");
+        assert_eq!(
+            args[4],
+            "10:00 – 11:00\n&lt;a href=\"https://evil.example\"&gt;Join&lt;/a&gt; &amp; &lt;img src=\"/x\"/&gt;"
+        );
     }
 }

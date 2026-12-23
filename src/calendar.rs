@@ -516,6 +516,8 @@ pub struct GoogleCalendar {
     paths: Paths,
     notify: Box<dyn Fn(&str) + Send>,
     base: String,
+    /// Token endpoint replacing Google's (tests only; see `with_token_server`).
+    token_server: Option<String>,
 }
 
 impl GoogleCalendar {
@@ -530,12 +532,21 @@ impl GoogleCalendar {
             paths,
             notify,
             base: API_BASE.to_string(),
+            token_server: None,
         }
     }
 
     /// Talk to another API root (the tests' local mock server).
     pub fn with_base_url(mut self, base: &str) -> Self {
         self.base = base.trim_end_matches('/').to_string();
+        self
+    }
+
+    /// Refresh tokens at this endpoint (the tests' local mock server). The
+    /// app never calls this: there, only Google's token servers are used,
+    /// whatever `token.json` says.
+    pub fn with_token_server(mut self, url: &str) -> Self {
+        self.token_server = Some(url.to_string());
         self
     }
 
@@ -564,7 +575,12 @@ impl GoogleCalendar {
     ) -> Result<Option<Value>, ApiError> {
         for attempt in 0..2 {
             let notify = &self.notify;
-            let token = auth::get_access_token(&self.paths, &self.http, &|m| notify(m))?;
+            let token = auth::get_access_token(
+                &self.paths,
+                &self.http,
+                &|m| notify(m),
+                self.token_server.as_deref(),
+            )?;
             let resp = build(&self.http, &token)
                 .send()
                 .map_err(|e| ApiError::Api(e.without_url().to_string()))?;
