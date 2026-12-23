@@ -32,6 +32,7 @@ mod people_settings_cache;
 mod pick_people;
 mod quick_add;
 mod rooms;
+mod screens;
 mod search_series;
 mod special;
 mod status;

@@ -537,3 +537,9 @@ Open questions for the user:
   `tests/google_api.rs`, which never creates a `credentials.json`, so a
   browser sign-in can't start).
 - Status texts are asserted in tests; change both together.
+- Screenshots: `scripts/screenshots.sh` runs the ignored test
+  `screens::make_screenshots` (`tests/app/screens.rs`: demo data, the real
+  `ui::draw` into a `TestBackend` buffer), which writes the guide's
+  `docs/manual/screens/*.tex` and `target/screens/*.html`; headless Chrome
+  photographs the pages and Pillow trims them into `docs/screenshots/*.png`.
+  Redo them when the screen changes.

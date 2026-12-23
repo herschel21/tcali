@@ -9,7 +9,7 @@
 % ---------------------------------------------------------------- settings --
 % Where people get the source code.
 \newcommand{\repourl}{https://github.com/herschel21/tcali.git}
-\newcommand{\tcaliversion}{0.6.0}
+\newcommand{\tcaliversion}{0.7.0}
 
 % ------------------------------------------------------------------ fonts --
 \usepackage{fontspec}
@@ -480,7 +480,7 @@ server's app folder.
 \section{The screen}
 
 \screen{day}{The day view. The event list is on the right, with the month
-calendar to the left and the week strip below.}
+calendar and the next meeting to the left and the week strip below.}
 
 Figure~\ref{fig:day} shows TCALI's main screen. From top to bottom:
 
@@ -899,6 +899,9 @@ Events are drawn in their calendar's colour; where two overlap, the line is
 marked \sym{⚠} and both are named. On today, the time column shows the
 current time. On a small terminal each line is an hour; on a tall one, half
 or a quarter of an hour.
+
+\screen{week}{The week view. Today's column shows the time; the selected
+event is highlighted.}
 
 The keys are those of the day view: \key{[}/\key{]} move to the day before or
 after (its column is highlighted), \key{h}/\key{l} a week,
