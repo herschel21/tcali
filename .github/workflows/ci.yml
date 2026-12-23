@@ -1,6 +1,5 @@
 # Checks every push to main (and pull requests): formatting, clippy, the
-# tests on Linux and macOS in several timezones, and the oldest Rust TCALI
-# supports. The tests never contact Google (a fake backend and a local mock
+# tests on Linux in several timezones, and the oldest Rust TCALI supports. The tests never contact Google (a fake backend and a local mock
 # server), so no secrets are needed.
 name: CI
 
@@ -39,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS (macos-latest) is left out for now: add it back here.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

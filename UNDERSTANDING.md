@@ -15,7 +15,7 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
 - Build/run: `cargo run --release` (TUI), `cargo run --bin tcali-cli` (legacy CLI).
 - Tests: `cargo test` (~0.3 s, fully offline). `cargo clippy --all-targets` is clean.
 - CI (`.github/workflows/ci.yml`, GitHub only, i.e. the `public` mirror):
-  lint (fmt + clippy `-D warnings`), tests on ubuntu + macOS with
+  lint (fmt + clippy `-D warnings`), tests on ubuntu (macOS left out for now) with
   TZ ∈ {UTC, Asia/Kolkata, America/Los_Angeles, Pacific/Kiritimati}, and
   MSRV 1.88 (`rust-version` in Cargo.toml; keep the two in step). Status:
   `https://api.github.com/repos/herschel21/tcali/actions/runs` (public).

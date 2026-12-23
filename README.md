@@ -234,7 +234,7 @@ cargo test            # offline: no Google access needed
 cargo clippy --all-targets
 ```
 
-- Every push to GitHub runs [CI](.github/workflows/ci.yml): formatting, clippy (warnings fail), the tests on Linux and macOS in four timezones, and the oldest supported Rust (1.88, `rust-version` in `Cargo.toml`).
+- Every push to GitHub runs [CI](.github/workflows/ci.yml): formatting, clippy (warnings fail), the tests on Linux in four timezones, and the oldest supported Rust (1.88, `rust-version` in `Cargo.toml`).
 - `tests/app/` runs the whole app against a fake Google, with a fixed "today", so results never depend on the date or timezone.
 - `tests/google_api.rs` runs the real API client against a local mock of the Google Calendar API.
 - Testing against a real calendar is done by hand: see [docs/google-calendar-manual-test.md](docs/google-calendar-manual-test.md).
