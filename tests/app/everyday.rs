@@ -51,7 +51,15 @@ fn place_reminder_and_colour_in_a_new_event() {
     tab_to(&mut app, FormField::Location);
     press(&mut app, "Cafe Roma");
     tab_to(&mut app, FormField::Reminder);
-    assert!(render(&app, 100, 30).contains("‹ Calendar's default ›"));
+    // Reminder and Colour fit whole on their line, also on 80 columns.
+    for w in [100, 80] {
+        let screen = render(&app, w, 30);
+        let line = screen.lines().find(|l| l.contains("Reminder")).unwrap();
+        assert!(
+            line.contains("‹ Calendar's default ›   Colour ● ‹ Calendar's ›"),
+            "{line}"
+        );
+    }
     for _ in 0..3 {
         app.handle_key(key(KeyCode::Right));
     }

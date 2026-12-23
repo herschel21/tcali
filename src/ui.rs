@@ -1272,7 +1272,7 @@ fn draw_input(
 }
 
 fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
-    let rect = centered(area, 64, FORM_ROWS + 4);
+    let rect = centered(area, FORM_WIDTH, FORM_ROWS + 4);
     frame.render_widget(Clear, rect);
     let title = match (&f.editing, &f.series) {
         (_, Some(_)) => " Edit all events ",
@@ -1781,6 +1781,10 @@ pub fn time_hints(all_day: bool) -> (&'static str, &'static str) {
         ("3pm, 14:30, tomorrow 10am", "16:00, +30m, +1h")
     }
 }
+
+/// The form's width: room for the longest Reminder and Colour choices on
+/// one line ("‹ Calendar's default ›   Colour ● ‹ Calendar's ›").
+const FORM_WIDTH: u16 = 70;
 
 /// The form's lines: 19 field rows, then the error line, a gap, buttons.
 const FORM_ROWS: u16 = 22;
