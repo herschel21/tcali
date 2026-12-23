@@ -20,6 +20,20 @@ use sha2::{Digest, Sha256};
 pub const SCOPES: &[&str] = &["https://www.googleapis.com/auth/calendar"];
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
 const DEFAULT_AUTH_URI: &str = "https://accounts.google.com/o/oauth2/auth";
+/// The only sign-in pages TCALI opens: Google's. `credentials.json` and
+/// `token.json` name their own, and the token server receives the sign-in
+/// code and the refresh token, so a file pointing elsewhere could hand them
+/// to someone else.
+const GOOGLE_AUTH_URIS: &[&str] = &[
+    DEFAULT_AUTH_URI,
+    "https://accounts.google.com/o/oauth2/v2/auth",
+];
+/// The only token servers TCALI talks to (current and older Google names).
+const GOOGLE_TOKEN_URIS: &[&str] = &[
+    DEFAULT_TOKEN_URI,
+    "https://www.googleapis.com/oauth2/v4/token",
+    "https://accounts.google.com/o/oauth2/token",
+];
 /// How long the browser sign-in may take before giving up.
 const LOGIN_TIMEOUT: StdDuration = StdDuration::from_secs(300);
 /// Treat a token as expired this long before it really is.
@@ -73,18 +87,17 @@ impl Paths {
         }
     }
 
-    pub fn from_env() -> Self {
-        Self::locate().0
-    }
-
-    /// The app folder, and where to move the files to if they are still in
-    /// the folder TCALI was built in (older versions kept them there).
-    pub fn locate() -> (Self, Option<PathBuf>) {
+    /// The app folder, and the folder TCALI was built in if your files are
+    /// still there (older versions kept them there; they are no longer
+    /// read, so the secrets don't live in a source tree). `None` without a
+    /// home folder or `$TCALI_DIR`.
+    pub fn locate() -> Option<(Self, Option<PathBuf>)> {
         let set = std::env::var_os("TCALI_DIR")
             .filter(|d| !d.is_empty())
             .map(PathBuf::from);
-        let (dir, move_to) = choose_dir(set, standard_dir(), Path::new(env!("CARGO_MANIFEST_DIR")));
-        (Self::in_dir(dir), move_to)
+        let (dir, left_behind) =
+            choose_dir(set, standard_dir(), Path::new(env!("CARGO_MANIFEST_DIR")))?;
+        Some((Self::in_dir(dir), left_behind))
     }
 
     /// Create the app folder if it is missing (private to you).
@@ -97,6 +110,47 @@ impl Paths {
             b.mode(0o700);
         }
         b.create(&self.dir)
+    }
+
+    /// Make the private files owner-only (0600) if they aren't, and say if
+    /// the folder itself is open to other users (it is yours to change:
+    /// `$TCALI_DIR` may be shared on purpose). Unix only; `None` if all is
+    /// well.
+    #[cfg(unix)]
+    pub fn tighten(&self) -> Option<String> {
+        use std::os::unix::fs::PermissionsExt;
+        let mut problems = Vec::new();
+        for file in [
+            &self.credentials,
+            &self.token,
+            &self.cache,
+            &self.calendar_prefs,
+            &self.settings,
+        ] {
+            let Ok(meta) = fs::symlink_metadata(file) else {
+                continue;
+            };
+            if meta.is_file()
+                && meta.permissions().mode() & 0o077 != 0
+                && restrict_permissions(file).is_err()
+            {
+                problems.push(format!("{} can be read by other users", file.display()));
+            }
+        }
+        if let Ok(meta) = fs::metadata(&self.dir)
+            && meta.permissions().mode() & 0o077 != 0
+        {
+            problems.push(format!(
+                "the app folder {} is open to other users (chmod 700 it)",
+                self.dir.display()
+            ));
+        }
+        (!problems.is_empty()).then(|| problems.join("; "))
+    }
+
+    #[cfg(not(unix))]
+    pub fn tighten(&self) -> Option<String> {
+        None
     }
 }
 
@@ -117,25 +171,34 @@ pub fn standard_dir() -> Option<PathBuf> {
         .map(|c| c.join("tcali"))
 }
 
-/// Pick the app folder: `set` (`$TCALI_DIR`) wins; then the standard folder
-/// if it has your files; then `old` (the build folder, where older versions
-/// kept them) if it has them, with the standard folder to move them to;
-/// else the standard folder.
+/// Pick the app folder: `set` (`$TCALI_DIR`) wins, else the standard folder
+/// (`None` if there is neither). The build folder `old`, where older
+/// versions kept the files, is never used; it is returned too if your files
+/// are still there and not yet in the standard folder, so TCALI can say
+/// where to move them.
 pub fn choose_dir(
     set: Option<PathBuf>,
     standard: Option<PathBuf>,
     old: &Path,
-) -> (PathBuf, Option<PathBuf>) {
+) -> Option<(PathBuf, Option<PathBuf>)> {
     let has_files =
         |d: &Path| d.join("credentials.json").is_file() || d.join("token.json").is_file();
     if let Some(dir) = set {
-        return (dir, None);
+        return Some((dir, None));
     }
-    match standard {
-        Some(std) if has_files(&std) || !has_files(old) || std == old => (std, None),
-        Some(std) => (old.to_path_buf(), Some(std)),
-        None => (old.to_path_buf(), None),
-    }
+    let std = standard?;
+    let left_behind = (std != old && !has_files(&std) && has_files(old)).then(|| old.to_path_buf());
+    Some((std, left_behind))
+}
+
+/// What to tell someone whose files are still in the build folder `old`.
+pub fn left_behind_notice(old: &Path, dir: &Path) -> String {
+    format!(
+        "Your TCALI files are in {}, which TCALI no longer reads. Move them to {} \
+         (or set TCALI_DIR) to stay signed in.",
+        old.display(),
+        dir.display()
+    )
 }
 
 /// Shown / hidden calendar choices (`{"calendar id": true|false}`); empty
@@ -147,15 +210,14 @@ pub fn load_calendar_prefs(path: &Path) -> std::collections::BTreeMap<String, bo
         .unwrap_or_default()
 }
 
-/// Save the choices atomically (write a temp file, then rename).
+/// Save the choices atomically and owner-only (they name calendars,
+/// often by email address).
 pub fn save_calendar_prefs(
     path: &Path,
     prefs: &std::collections::BTreeMap<String, bool>,
 ) -> std::io::Result<()> {
-    let tmp = path.with_extension("json.tmp");
     let json = serde_json::to_string_pretty(prefs).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, json + "\n")?;
-    std::fs::rename(&tmp, path)
+    write_private(path, (json + "\n").as_bytes())
 }
 
 /// google-auth compatible `token.json`.
@@ -225,22 +287,40 @@ pub fn save_token(path: &Path, token: &Token) -> Result<(), AuthError> {
         .map_err(|e| AuthError(format!("could not write {}: {e}", path.display())))
 }
 
-/// Write a file only its owner can read (0600), atomically: a temp file
-/// next to it, then a rename.
+/// Write a file only its owner can read (0600), atomically: a new temp
+/// file next to it, then a rename.
+///
+/// The temp file has a random name and is created fresh (`O_EXCL`), so a
+/// file or symlink someone planted in the folder is never opened or
+/// followed; the rename replaces a symlink at `path` itself, not its target.
 pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension("json.tmp");
+    let mut suffix = [0u8; 8];
+    getrandom::fill(&mut suffix).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = path.with_file_name(format!(
+        ".{name}.{}.tmp",
+        suffix
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    ));
     let mut opts = fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
     let mut f = opts.open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    restrict_permissions(&tmp)?;
-    fs::rename(&tmp, path)
+    let written = f
+        .write_all(bytes)
+        .and_then(|()| f.sync_all())
+        .and_then(|()| restrict_permissions(&tmp))
+        .and_then(|()| fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
 }
 
 #[cfg(unix)]
@@ -299,8 +379,29 @@ fn load_client_config(path: &Path) -> Result<ClientConfig, AuthError> {
         .or_else(|| root.get("web"))
         .cloned()
         .unwrap_or(root);
-    serde_json::from_value(section)
-        .map_err(|e| AuthError(format!("credentials.json is not an OAuth client file: {e}")))
+    let cfg: ClientConfig = serde_json::from_value(section)
+        .map_err(|e| AuthError(format!("credentials.json is not an OAuth client file: {e}")))?;
+    if !is_one_of(&cfg.auth_uri, GOOGLE_AUTH_URIS) {
+        return Err(AuthError(format!(
+            "credentials.json names a sign-in page that isn't Google's ({}). \
+             Download the file again from Google Cloud Console.",
+            cfg.auth_uri
+        )));
+    }
+    if !is_one_of(&cfg.token_uri, GOOGLE_TOKEN_URIS) {
+        return Err(AuthError(format!(
+            "credentials.json names a token server that isn't Google's ({}). \
+             Download the file again from Google Cloud Console.",
+            cfg.token_uri
+        )));
+    }
+    Ok(cfg)
+}
+
+/// Is `uri` exactly one of `allowed` (after URL normalization, so case in
+/// the host or a default port can't sneak past, and nothing else can)?
+fn is_one_of(uri: &str, allowed: &[&str]) -> bool {
+    url::Url::parse(uri).is_ok_and(|u| allowed.iter().any(|a| u.as_str() == *a))
 }
 
 // -- token acquisition -------------------------------------------------------
@@ -317,10 +418,13 @@ enum RefreshError {
 /// if needed. Blocking: call from the worker thread, never the UI thread.
 ///
 /// `notify` receives user-facing progress lines (e.g. "open your browser").
+/// `token_server` replaces Google's token endpoint (the tests' mock server);
+/// `None` in the app, where only Google's are used.
 pub fn get_access_token(
     paths: &Paths,
     http: &reqwest::blocking::Client,
     notify: &dyn Fn(&str),
+    token_server: Option<&str>,
 ) -> Result<String, AuthError> {
     if let Some(mut tok) = load_token(&paths.token) {
         if !tok.is_expired()
@@ -329,7 +433,7 @@ pub fn get_access_token(
             return Ok(t);
         }
         if tok.refresh_token.is_some() {
-            match refresh(http, &mut tok) {
+            match refresh(http, &mut tok, token_server) {
                 Ok(()) => {
                     save_token(&paths.token, &tok)?;
                     return Ok(tok.token.clone().unwrap_or_default());
@@ -364,10 +468,26 @@ struct TokenResponse {
     refresh_token: Option<String>,
 }
 
-fn refresh(http: &reqwest::blocking::Client, tok: &mut Token) -> Result<(), RefreshError> {
+fn refresh(
+    http: &reqwest::blocking::Client,
+    tok: &mut Token,
+    token_server: Option<&str>,
+) -> Result<(), RefreshError> {
+    let endpoint = match token_server {
+        Some(server) => server.to_string(),
+        None if is_one_of(&tok.token_uri, GOOGLE_TOKEN_URIS) => tok.token_uri.clone(),
+        // Never send the refresh token anywhere else.
+        None => {
+            return Err(RefreshError::Other(format!(
+                "token.json names a token server that isn't Google's ({}); \
+                 delete token.json and sign in again",
+                tok.token_uri
+            )));
+        }
+    };
     let refresh_token = tok.refresh_token.clone().unwrap_or_default();
     let resp = http
-        .post(&tok.token_uri)
+        .post(&endpoint)
         .form(&[
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh_token.as_str()),
@@ -546,7 +666,11 @@ fn handle_redirect(
             .map(|(_, v)| v.into_owned())
     };
     let (code, state, error) = (get("code"), get("state"), get("error"));
-    if code.is_none() && error.is_none() {
+    // Only Google's redirect carries our `state`. Anything else (a favicon
+    // request, another program on this machine guessing the port, a stray
+    // `?error=`) is turned away without ending the sign-in.
+    let ours = state.is_some_and(|s| same_secret(&s, expected_state));
+    if !ours || (code.is_none() && error.is_none()) {
         let _ = stream
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return None;
@@ -555,11 +679,6 @@ fn handle_redirect(
         (
             "Sign-in was cancelled or failed. You can close this window.",
             Err(AuthError(format!("Google sign-in failed: {e}"))),
-        )
-    } else if state.as_deref() != Some(expected_state) {
-        (
-            "Sign-in failed (state mismatch). You can close this window.",
-            Err(AuthError("OAuth state mismatch".into())),
         )
     } else {
         (
@@ -574,6 +693,15 @@ fn handle_redirect(
         html.len()
     );
     Some(result)
+}
+
+/// Compare secrets in time that doesn't depend on where they differ.
+fn same_secret(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
 }
 
 #[cfg(test)]
@@ -595,19 +723,23 @@ mod tests {
         let pick = |set: Option<&PathBuf>| choose_dir(set.cloned(), Some(std.clone()), &old);
 
         // A fresh install: the standard folder (TCALI_DIR still wins).
-        assert_eq!(pick(None), (std.clone(), None));
-        assert_eq!(pick(Some(&set)), (set.clone(), None));
-        // Files in the build folder from an older version: keep using them,
-        // and say where they belong.
+        assert_eq!(pick(None), Some((std.clone(), None)));
+        assert_eq!(pick(Some(&set)), Some((set.clone(), None)));
+        // Files in the build folder from an older version: never used (the
+        // secrets would live in a source tree), only pointed out.
         fs::write(old.join("token.json"), "{}").unwrap();
-        assert_eq!(pick(None), (old.clone(), Some(std.clone())));
-        assert_eq!(pick(Some(&set)), (set.clone(), None));
-        // Once they're moved, the standard folder.
+        assert_eq!(pick(None), Some((std.clone(), Some(old.clone()))));
+        assert_eq!(pick(Some(&set)), Some((set.clone(), None)));
+        // Once they're moved, nothing to say.
         fs::create_dir_all(&std).unwrap();
         fs::write(std.join("credentials.json"), "{}").unwrap();
-        assert_eq!(pick(None), (std.clone(), None));
-        // No home folder at all: the build folder.
-        assert_eq!(choose_dir(None, None, &old), (old.clone(), None));
+        assert_eq!(pick(None), Some((std.clone(), None)));
+        // No home folder and no TCALI_DIR: no folder (not the build folder).
+        assert_eq!(choose_dir(None, None, &old), None);
+        assert_eq!(
+            choose_dir(Some(set.clone()), None, &old),
+            Some((set.clone(), None))
+        );
 
         let paths = Paths::in_dir(root.join("new/tcali"));
         paths.create_dir().unwrap();
@@ -708,6 +840,134 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn private_writes_never_follow_planted_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("planted");
+        let path = dir.join("token.json");
+        // The temp names older versions used, planted as symlinks to a file
+        // someone else could read: never opened.
+        let bait = dir.join("bait");
+        fs::write(&bait, "").unwrap();
+        for old_tmp in ["token.json.tmp", "token.json.json.tmp"] {
+            std::os::unix::fs::symlink(&bait, dir.join(old_tmp)).unwrap();
+        }
+        // A symlink at the file itself is replaced, not written through.
+        std::os::unix::fs::symlink(&bait, &path).unwrap();
+        write_private(&path, b"secret").unwrap();
+        assert_eq!(fs::read_to_string(&bait).unwrap(), "", "bait untouched");
+        let meta = fs::symlink_metadata(&path).unwrap();
+        assert!(meta.is_file(), "a real file now");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "secret");
+        // No temp files left behind.
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".token.json"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_files_are_written_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("owner-only");
+        let paths = Paths::in_dir(&dir);
+        save_calendar_prefs(&paths.calendar_prefs, &Default::default()).unwrap();
+        crate::settings::save_group(&paths.settings, "team", &["a@example.com".into()]).unwrap();
+        for file in [&paths.calendar_prefs, &paths.settings] {
+            let mode = fs::metadata(file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "{}", file.display());
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tighten_fixes_files_and_names_an_open_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("tighten");
+        let paths = Paths::in_dir(&dir);
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(paths.tighten(), None, "an empty private folder is fine");
+        // Loose files, as a downloaded credentials.json often is.
+        fs::write(&paths.credentials, "{}").unwrap();
+        fs::write(&paths.token, "{}").unwrap();
+        fs::set_permissions(&paths.credentials, fs::Permissions::from_mode(0o664)).unwrap();
+        fs::set_permissions(&paths.token, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(paths.tighten(), None, "fixed quietly");
+        assert_eq!(mode(&paths.credentials), 0o600);
+        assert_eq!(mode(&paths.token), 0o600);
+        // An open folder is yours to change: named, left alone.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o775)).unwrap();
+        let warning = paths.tighten().unwrap();
+        assert!(warning.contains("open to other users"), "{warning}");
+        assert_eq!(mode(&dir), 0o775);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_google_oauth_servers() {
+        let dir = temp_dir("pinned");
+        let path = dir.join("credentials.json");
+        let load = |auth: &str, token: &str| {
+            let cfg = json_cfg(auth, token);
+            fs::write(&path, cfg).unwrap();
+            load_client_config(&path)
+        };
+        fn json_cfg(auth: &str, token: &str) -> String {
+            serde_json::json!({"installed": {"client_id": "c", "client_secret": "s",
+                "auth_uri": auth, "token_uri": token}})
+            .to_string()
+        }
+        let g_auth = "https://accounts.google.com/o/oauth2/auth";
+        let g_token = "https://oauth2.googleapis.com/token";
+        assert!(load(g_auth, g_token).is_ok());
+        assert!(load("https://accounts.google.com/o/oauth2/v2/auth", g_token).is_ok());
+        assert!(load(g_auth, "https://www.googleapis.com/oauth2/v4/token").is_ok());
+        assert!(load("https://ACCOUNTS.google.com:443/o/oauth2/auth", g_token).is_ok());
+        for token in [
+            "https://attacker.example/token",
+            "http://oauth2.googleapis.com/token",
+            "https://oauth2.googleapis.com.attacker.example/token",
+            "https://oauth2.googleapis.com/token?x=1",
+            "https://user@oauth2.googleapis.com/token",
+            "https://oauth2.googleapis.com:8443/token",
+        ] {
+            let e = load(g_auth, token).unwrap_err();
+            assert!(
+                e.0.contains("token server that isn't Google's"),
+                "{token}: {e}"
+            );
+        }
+        let e = load("https://attacker.example/auth", g_token).unwrap_err();
+        assert!(e.0.contains("sign-in page that isn't Google's"), "{e}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn refresh_token_is_never_sent_to_another_server() {
+        // A listener standing in for the attacker: it must never be called.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut tok = Token {
+            refresh_token: Some("rt".into()),
+            token_uri: format!("http://{}/token", listener.local_addr().unwrap()),
+            ..Default::default()
+        };
+        let http = reqwest::blocking::Client::new();
+        match refresh(&http, &mut tok, None) {
+            Err(RefreshError::Other(m)) => assert!(m.contains("isn't Google's"), "{m}"),
+            _ => panic!("refused"),
+        }
+        assert!(listener.accept().is_err(), "nothing connected");
+    }
+
     #[test]
     fn missing_credentials_message() {
         let dir = temp_dir("creds");
@@ -730,8 +990,17 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let client = std::thread::spawn(move || {
-            // A stray favicon request first, then the real redirect.
-            for path in ["/favicon.ico", "/?state=S&code=C0DE"] {
+            // A stray favicon request; another program on this machine
+            // trying to end the sign-in or slip in its own code (no or the
+            // wrong state); then the real redirect.
+            for path in [
+                "/favicon.ico",
+                "/?error=access_denied",
+                "/?state=WRONG&error=access_denied",
+                "/?state=WRONG&code=EVIL",
+                "/?code=EVIL",
+                "/?state=S&code=C0DE",
+            ] {
                 let mut s = TcpStream::connect(addr).unwrap();
                 write!(s, "GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
                 let mut out = String::new();
@@ -740,5 +1009,23 @@ mod tests {
         });
         assert_eq!(wait_for_code(&listener, "S").unwrap(), "C0DE");
         client.join().unwrap();
+    }
+
+    #[test]
+    fn google_error_with_our_state_ends_the_sign_in() {
+        use std::net::TcpStream;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            write!(s, "GET /?state=S&error=access_denied HTTP/1.1\r\n\r\n").unwrap();
+            let mut out = String::new();
+            let _ = s.read_to_string(&mut out);
+        });
+        let e = wait_for_code(&listener, "S").unwrap_err();
+        assert_eq!(e.0, "Google sign-in failed: access_denied");
+        client.join().unwrap();
+        assert!(same_secret("abc", "abc"));
+        assert!(!same_secret("abc", "abd") && !same_secret("abc", "ab"));
     }
 }

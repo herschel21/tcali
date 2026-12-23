@@ -384,7 +384,8 @@ fn client(mock: &Mock, name: &str) -> (GoogleCalendar, Paths) {
     std::fs::write(dir.join("token.json"), token.to_string()).unwrap();
     let paths = Paths::in_dir(&dir);
     let cal = GoogleCalendar::new(paths.clone(), Box::new(|_| {}))
-        .with_base_url(&format!("{}/calendar/v3", mock.url));
+        .with_base_url(&format!("{}/calendar/v3", mock.url))
+        .with_token_server(&format!("{}/token", mock.url));
     (cal, paths)
 }
 
@@ -477,6 +478,38 @@ fn stale_token_is_refreshed_saved_and_retried() {
         "{err:?}"
     );
     assert_eq!(mock.take_log().len(), 3, "one try, one refresh, one retry");
+}
+
+#[test]
+fn token_json_cannot_send_the_refresh_token_elsewhere() {
+    // token.json names the mock as its token server, as a tampered file
+    // would name an attacker's; without the tests' override the client
+    // refuses to send the refresh token there.
+    let mock = Mock::start();
+    seed(&mock);
+    let (_, paths) = client(&mock, "foreign-token-server");
+    let mut g = GoogleCalendar::new(paths.clone(), Box::new(|_| {}))
+        .with_base_url(&format!("{}/calendar/v3", mock.url));
+    let err = g.list_calendars().unwrap_err();
+    assert!(
+        matches!(&err, ApiError::Auth(m) if m.contains("isn't Google's")),
+        "{err:?}"
+    );
+    let seen: Vec<String> = mock
+        .take_log()
+        .iter()
+        .map(|r| format!("{} {}", r.method, r.raw_path))
+        .collect();
+    assert_eq!(
+        seen,
+        ["GET /calendar/v3/users/me/calendarList"],
+        "no POST /token"
+    );
+    assert_eq!(
+        load_token(&paths.token).unwrap().refresh_token.as_deref(),
+        Some("rt"),
+        "token.json kept"
+    );
 }
 
 #[test]

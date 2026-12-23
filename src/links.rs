@@ -160,6 +160,28 @@ pub fn other_links(ev: &Event) -> Vec<String> {
     out
 }
 
+/// Text from an event (other people write invites), safe to print straight
+/// to a terminal: control characters (escape sequences that could retitle
+/// the window, write the clipboard or hide text) and the invisible
+/// direction overrides that reorder what you see are dropped; tabs and
+/// line breaks become spaces. The TUI doesn't need this (ratatui drops
+/// control characters itself); anything that prints with `println!` does.
+pub fn printable(s: &str) -> String {
+    s.chars()
+        .filter_map(|c| match c {
+            '\t' | '\n' | '\r' => Some(' '),
+            c if c.is_control() || is_bidi_control(c) => None,
+            c => Some(c),
+        })
+        .collect()
+}
+
+/// Unicode direction marks and overrides (U+061C, U+200E/F, U+202A–U+202E,
+/// U+2066–U+2069).
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 fn decode_entities(s: &str) -> String {
     s.replace("&nbsp;", " ")
         .replace("&lt;", "<")
@@ -319,6 +341,24 @@ mod tests {
         assert_eq!(
             phone_entries(&ev),
             ["+1 555-0100 · PIN 123456#", "+44-20-1234"]
+        );
+    }
+
+    #[test]
+    fn printable_drops_escape_sequences_and_direction_overrides() {
+        // Set the clipboard (OSC 52), retitle the window, colour, a hidden
+        // hyperlink (OSC 8), clear the screen, and a C1 control.
+        let title = "\x1b]52;c;ZXZpbA==\x07\x1b]0;pwned\x07\x1b[31mStandup\x1b[0m \
+                     \x1b]8;;https://evil.example\x1b\\Join\x1b]8;;\x1b\\\x1b[2J\u{9b}";
+        let out = printable(title);
+        assert!(!out.chars().any(char::is_control), "{out:?}");
+        assert!(out.contains("Standup") && out.contains("Join"), "{out:?}");
+        // Right-to-left override: "exe.pdf" would display as "fdp.exe".
+        assert_eq!(printable("report\u{202E}fdp.exe"), "reportfdp.exe");
+        assert_eq!(printable("a\tb\nc"), "a b c");
+        assert_eq!(
+            printable("Café · 10:00 – 11:00 🎉"),
+            "Café · 10:00 – 11:00 🎉"
         );
     }
 

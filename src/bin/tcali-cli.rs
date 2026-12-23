@@ -5,7 +5,8 @@ use std::io::{self, BufRead, Write};
 
 use tcali::auth::Paths;
 use tcali::calendar::{CalendarBackend, GoogleCalendar};
-use tcali::model::{EventPayload, parse_event_time};
+use tcali::links::printable;
+use tcali::model::{Event, EventPayload, parse_event_time};
 
 fn prompt(text: &str) -> io::Result<String> {
     print!("{text}");
@@ -24,24 +25,37 @@ fn list_events(cal: &mut GoogleCalendar) {
         .list_range("primary", now, next_year)
         .map(|evs| evs.into_iter().take(10).collect::<Vec<_>>())
     {
-        Err(e) => println!("Failed to list events: {e}"),
+        Err(e) => println!("Failed to list events: {}", printable(&e.to_string())),
         Ok(events) if events.is_empty() => println!("\nNo upcoming events.\n"),
         Ok(events) => {
             println!("\nUpcoming events:");
             println!("{}", "-".repeat(60));
-            for ev in events {
-                let call = tcali::links::meeting_link(&ev);
-                let start = ev.start.date_time.or(ev.start.date).unwrap_or_default();
-                println!("{}", ev.id);
-                println!("  {}", ev.summary.unwrap_or_else(|| "(No title)".into()));
-                println!("  {start}");
-                if let Some(m) = call {
-                    println!("  {}: {}", m.label, m.url);
-                }
-                println!();
+            for ev in &events {
+                println!("{}", describe(ev));
             }
         }
     }
+}
+
+/// One event for the list. Everything in it comes from the invite (anyone
+/// can send you one), so each piece goes through [`printable`]: no escape
+/// sequences reach the terminal.
+fn describe(ev: &Event) -> String {
+    let start = ev.start.date_time.as_ref().or(ev.start.date.as_ref());
+    let mut out = format!(
+        "{}\n  {}\n  {}\n",
+        printable(&ev.id),
+        printable(ev.summary.as_deref().unwrap_or("(No title)")),
+        printable(start.map_or("", String::as_str)),
+    );
+    if let Some(m) = tcali::links::meeting_link(ev) {
+        out.push_str(&format!(
+            "  {}: {}\n",
+            printable(&m.label),
+            printable(&m.url)
+        ));
+    }
+    out
 }
 
 fn create_event(cal: &mut GoogleCalendar) -> io::Result<()> {
@@ -68,10 +82,13 @@ fn create_event(cal: &mut GoogleCalendar) -> io::Result<()> {
     match cal.create_event(&payload) {
         Ok(created) => {
             println!("\nEvent created successfully!");
-            println!("ID:  {}", created.id);
-            println!("Link: {}", created.html_link.unwrap_or_default());
+            println!("ID:  {}", printable(&created.id));
+            println!(
+                "Link: {}",
+                printable(&created.html_link.unwrap_or_default())
+            );
         }
-        Err(e) => println!("Failed to create event: {e}"),
+        Err(e) => println!("Failed to create event: {}", printable(&e.to_string())),
     }
     Ok(())
 }
@@ -80,18 +97,20 @@ fn delete_event(cal: &mut GoogleCalendar) -> io::Result<()> {
     let id = prompt("Event ID: ")?;
     match cal.delete_event("primary", id.trim()) {
         Ok(()) => println!("Event deleted successfully."),
-        Err(e) => println!("Failed to delete event: {e}"),
+        Err(e) => println!("Failed to delete event: {}", printable(&e.to_string())),
     }
     Ok(())
 }
 
 fn main() -> io::Result<()> {
-    let (paths, move_to) = Paths::locate();
-    if let Some(to) = move_to {
+    let Some((paths, left_behind)) = Paths::locate() else {
+        eprintln!("No home folder: set TCALI_DIR to the folder for TCALI's files.");
+        std::process::exit(1);
+    };
+    if let Some(old) = left_behind {
         println!(
-            "Note: your TCALI files are in the old folder {}. Move them to {}.",
-            paths.dir.display(),
-            to.display()
+            "Note: {}",
+            tcali::auth::left_behind_notice(&old, &paths.dir)
         );
     }
     if let Err(e) = paths.create_dir() {
@@ -99,6 +118,9 @@ fn main() -> io::Result<()> {
             "Could not create the app folder {}: {e}",
             paths.dir.display()
         );
+    }
+    if let Some(warning) = paths.tighten() {
+        println!("Note: {warning}");
     }
     let mut cal = GoogleCalendar::new(paths, Box::new(|m: &str| println!("{m}")));
     loop {
@@ -131,4 +153,34 @@ fn main() -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tcali::model::{ConferenceData, EntryPoint, EventTime};
+
+    #[test]
+    fn invite_text_cannot_drive_the_terminal() {
+        let ev = Event {
+            id: "abc\x1b[2J".into(),
+            summary: Some("\x1b]52;c;ZXZpbA==\x07Standup\x1b]0;pwned\x07".into()),
+            start: EventTime {
+                date_time: Some("2026-03-01T09:00:00+05:30\x1b[8m".into()),
+                ..Default::default()
+            },
+            conference_data: Some(ConferenceData {
+                entry_points: vec![EntryPoint {
+                    kind: "video".into(),
+                    uri: "https://meet.google.com/abc\x1b[8m".into(),
+                    ..Default::default()
+                }],
+                solution: None,
+            }),
+            ..Default::default()
+        };
+        let out = describe(&ev);
+        assert!(!out.chars().any(|c| c.is_control() && c != '\n'), "{out:?}");
+        assert!(out.contains("Standup") && out.contains("Meet: https://meet.google.com/abc"));
+    }
 }

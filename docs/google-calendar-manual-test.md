@@ -18,9 +18,14 @@ and delete them afterwards.
 
 ## App folder
 
-- [ ] With your files still in the project root and no `TCALI_DIR`: TCALI
-      starts Connected, and the top line says your files are in the old
-      folder and where to move them; `tcali --dir` prints the project root
+- [ ] With your files still in the project root (and not in
+      `~/.config/tcali`) and no `TCALI_DIR`: TCALI starts Not connected, and
+      the top line says your files are in the project root, which it no
+      longer reads, and where to move them; `tcali --dir` prints
+      `~/.config/tcali`
+- [ ] `chmod 664 ~/.config/tcali/credentials.json` → restart: it is 0600
+      again; `chmod 755 ~/.config/tcali` → restart: the top line says the
+      folder is open to other users (and leaves it as it is)
 - [ ] Move `credentials.json`, `token.json`, `calendars.json`,
       `settings.toml`, `cache.json` to `~/.config/tcali` → restart: no
       notice, still Connected (no sign-in), calendars and settings as before;

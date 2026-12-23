@@ -190,9 +190,8 @@ pub fn save_group(path: &Path, name: &str, emails: &[String]) -> std::io::Result
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
-    let tmp = path.with_extension("toml.tmp");
-    std::fs::write(&tmp, with_group(&text, name, emails))?;
-    std::fs::rename(&tmp, path)
+    // Owner-only, like the other files: groups list people's addresses.
+    crate::auth::write_private(path, with_group(&text, name, emails).as_bytes())
 }
 
 /// A group's addresses: commas between them, at least one, all valid.
