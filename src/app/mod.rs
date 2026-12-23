@@ -246,6 +246,8 @@ pub struct App {
     pub agenda_days: i64,
     /// New events start with the Google Meet switch on.
     pub meet_by_default: bool,
+    /// Another time zone to show times in (settings: `second_zone`).
+    pub zone: Option<crate::zones::SecondZone>,
     /// Showing the saved copy from this time (not refreshed yet).
     pub cached_at: Option<NaiveDateTime>,
     /// A problem to point out until the next key press (e.g. a bad line in
@@ -306,6 +308,7 @@ impl App {
             work_hours: WORK_HOURS,
             agenda_days: AGENDA_DAYS,
             meet_by_default: false,
+            zone: None,
             cached_at: None,
             notice: None,
             load_failed: false,

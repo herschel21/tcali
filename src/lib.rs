@@ -25,5 +25,6 @@ pub mod system;
 pub mod ui;
 pub mod when;
 pub mod worker;
+pub mod zones;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

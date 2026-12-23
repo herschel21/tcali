@@ -1,7 +1,7 @@
 //! The new / edit event form: its state, validation and keys.
 
 use super::*;
-use crate::model::Reminder;
+use crate::model::{Kind, Reminder};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormField {
@@ -10,6 +10,7 @@ pub enum FormField {
     Meet,
     Calendar,
     Repeat,
+    Kind,
     Start,
     End,
     Guests,
@@ -23,7 +24,7 @@ pub enum FormField {
 }
 
 impl FormField {
-    const ORDER: [FormField; 15] = [
+    const ORDER: [FormField; 16] = [
         FormField::Title,
         FormField::Start,
         FormField::End,
@@ -31,6 +32,7 @@ impl FormField {
         FormField::Meet,
         FormField::Calendar,
         FormField::Repeat,
+        FormField::Kind,
         FormField::Guests,
         FormField::Notify,
         FormField::Location,
@@ -118,6 +120,12 @@ pub struct FormState {
     /// The event's time as loaded: its own booking doesn't make its room
     /// look busy.
     pub orig_span: Option<(NaiveDateTime, NaiveDateTime)>,
+    /// Event, out of office, focus time or a working location.
+    pub kind: Kind,
+    /// The main calendar's id: special kinds go only there.
+    pub primary: String,
+    /// The second time zone: a time typed with its label is read there.
+    pub zone: Option<crate::zones::SecondZone>,
 }
 
 /// The colours to choose from: the calendar's, then Google's 11.
@@ -180,6 +188,9 @@ impl FormState {
             room_pick: 0,
             room_hidden: false,
             orig_span: None,
+            kind: Kind::Event,
+            primary: "primary".into(),
+            zone: None,
         };
         // Read the initial values against themselves.
         let canon = |t: &str| model::parse_event_time(t, all_day);
@@ -350,7 +361,25 @@ impl FormState {
 
     /// The start as typed, understood (`None` if not).
     pub fn parsed_start(&self) -> Option<NaiveDateTime> {
+        if let Some((z, text)) = self.in_zone(&self.start.value) {
+            return z.here(when::parse_start(text, false, self.ctx())?);
+        }
         when::parse_start(&self.start.value, self.all_day, self.ctx())
+    }
+
+    /// The second zone and `text` without its label, when `text` ends with
+    /// it (and the event has times).
+    fn in_zone<'a>(&'a self, text: &'a str) -> Option<(&'a crate::zones::SecondZone, &'a str)> {
+        let z = self.zone.as_ref().filter(|_| !self.all_day)?;
+        Some((z, z.strip(text).filter(|t| !t.is_empty())?))
+    }
+
+    /// `· 05:30 LA` after a time, with a second zone (timed events only).
+    fn zone_note(&self, t: NaiveDateTime) -> String {
+        match self.zone.as_ref().filter(|_| !self.all_day) {
+            Some(z) => format!(" · {}", z.time(t)),
+            None => String::new(),
+        }
     }
 
     /// The end as typed, read against the current start.
@@ -359,6 +388,11 @@ impl FormState {
     }
 
     fn end_against(&self, start: NaiveDateTime) -> Option<NaiveDateTime> {
+        if let Some((z, text)) = self.in_zone(&self.end.value) {
+            // Read against the start as it is there.
+            let end = when::parse_end(text, false, z.there(start), self.keep_end, self.today)?;
+            return z.here(end);
+        }
         when::parse_end(
             &self.end.value,
             self.all_day,
@@ -370,7 +404,8 @@ impl FormState {
 
     /// What the start field means, e.g. `Thu 05 Feb 2026, 14:30`.
     pub fn start_preview(&self) -> Option<String> {
-        self.parsed_start().map(|s| when::describe(s, self.all_day))
+        self.parsed_start()
+            .map(|s| format!("{}{}", when::describe(s, self.all_day), self.zone_note(s)))
     }
 
     /// What the end field means, with the length: `…, 15:30 · 1 h`.
@@ -381,8 +416,9 @@ impl FormState {
             return None;
         }
         Some(format!(
-            "{} · {}",
+            "{}{} · {}",
             when::describe(e, self.all_day),
+            self.zone_note(e),
             when::length_text(s, e, self.all_day)
         ))
     }
@@ -450,6 +486,63 @@ impl FormState {
     }
 
     /// Can the calendar be changed (new event, more than one writable)?
+    /// The kind can be chosen: a new event on the main calendar (Google
+    /// can't change an event's kind later).
+    pub fn kind_choosable(&self) -> bool {
+        self.editing.is_none() && self.series.is_none() && self.calendar_id() == self.primary
+    }
+
+    fn cycle_kind(&mut self, delta: isize) {
+        if !self.kind_choosable() {
+            return;
+        }
+        let n = Kind::CHOICES.len() as isize;
+        let i = Kind::CHOICES
+            .iter()
+            .position(|k| *k == self.kind)
+            .unwrap_or(0) as isize;
+        self.kind = Kind::CHOICES[(i + delta).rem_euclid(n) as usize];
+    }
+
+    /// What the kind does, for the form.
+    pub fn kind_note(&self) -> &'static str {
+        match self.kind {
+            Kind::Event => "",
+            Kind::OutOfOffice | Kind::FocusTime => "declines clashing invites",
+            Kind::Home => "shows as free",
+            Kind::Office | Kind::Elsewhere => "name it in Location",
+        }
+    }
+
+    /// Whether the Kind line is shown: it can be chosen, or isn't an event.
+    pub fn kind_shown(&self) -> bool {
+        self.kind_choosable() || self.kind.is_special()
+    }
+
+    /// What a special kind leaves off, when the form has some of it.
+    pub fn kind_warning(&self) -> Option<String> {
+        if !self.kind.is_special() {
+            return None;
+        }
+        let mut off = Vec::new();
+        if !self.guests.chosen.is_empty() {
+            off.push("guests");
+        }
+        if self.meet && self.has_call.is_none() {
+            off.push("Meet");
+        }
+        if self.room.is_some() {
+            off.push("the room");
+        }
+        let last = off.pop()?;
+        let list = if off.is_empty() {
+            last.to_string()
+        } else {
+            format!("{} and {last}", off.join(", "))
+        };
+        Some(format!("{}: {list} will be left off.", self.kind.label()))
+    }
+
     pub fn calendar_choosable(&self) -> bool {
         self.editing.is_none() && self.calendars.len() > 1
     }
@@ -517,7 +610,7 @@ impl FormState {
             return Err(format!("Guests: \"{bad}\" isn't an email address."));
         }
         let had_guests = !guests.is_empty() || !self.orig_guests.is_empty();
-        Ok(EventPayload {
+        let mut p = EventPayload {
             title: title.to_string(),
             start,
             end,
@@ -537,7 +630,38 @@ impl FormState {
             reminder: self.reminder.filter(|r| Some(*r) != self.orig_reminder),
             color: (self.color != self.orig_color).then(|| self.color.clone()),
             room: self.room_changed().then(|| self.room.clone()),
-        })
+            kind: self.kind,
+        };
+        if self.kind.is_special() {
+            if !self.kind_choosable() && self.editing.is_none() {
+                return Err(format!(
+                    "{} goes in your main calendar: choose it under Calendar.",
+                    self.kind.label()
+                ));
+            }
+            // Google allows no guests, call, room, reminder or colour.
+            p.add_meet = false;
+            p.guests = None;
+            p.optional.clear();
+            p.room = None;
+            p.reminder = None;
+            p.color = None;
+            p.notify = false;
+            p.location = match self.kind {
+                Kind::Office | Kind::Elsewhere => Some(self.location.value.trim().to_string()),
+                _ => None,
+            };
+            // Out of office and focus time need times: whole days run
+            // from midnight to midnight.
+            if p.all_day && matches!(self.kind, Kind::OutOfOffice | Kind::FocusTime) {
+                p.all_day = false;
+                p.start = p.start.date().and_hms_opt(0, 0, 0).expect("midnight");
+                p.end = (p.end.date() + Duration::days(1))
+                    .and_hms_opt(0, 0, 0)
+                    .expect("midnight");
+            }
+        }
+        Ok(p)
     }
 
     /// Move focus, skipping switches that do not apply. Tabbing into a
@@ -548,7 +672,16 @@ impl FormState {
         }
         loop {
             self.focus = self.focus.step(delta);
+            let special = self.kind.is_special();
             let skip = match self.focus {
+                FormField::Kind => !self.kind_choosable(),
+                FormField::Meet | FormField::Guests | FormField::Notify if special => true,
+                FormField::Reminder | FormField::Color if special => true,
+                FormField::Location
+                    if special && !matches!(self.kind, Kind::Office | Kind::Elsewhere) =>
+                {
+                    true
+                }
                 FormField::Meet => self.has_call.is_some(),
                 FormField::Calendar => !self.calendar_choosable(),
                 FormField::Repeat => !self.repeat_choosable(),
@@ -587,6 +720,8 @@ impl App {
             self.writable_choices(),
         );
         f.meet = self.meet_by_default;
+        f.primary = self.primary_id();
+        f.zone = self.zone.clone();
         f
     }
 
@@ -675,6 +810,10 @@ impl App {
                     f.cycle_reminder(1);
                     Act::None
                 }
+                FormField::Kind => {
+                    f.cycle_kind(1);
+                    Act::None
+                }
                 FormField::Color => {
                     f.cycle_color(1);
                     Act::None
@@ -701,6 +840,7 @@ impl App {
                     f.focus,
                     FormField::Calendar
                         | FormField::Repeat
+                        | FormField::Kind
                         | FormField::Reminder
                         | FormField::Color
                 ) && matches!(
@@ -719,6 +859,7 @@ impl App {
                     match f.focus {
                         FormField::Repeat => f.cycle_repeat(delta),
                         FormField::Reminder => f.cycle_reminder(delta),
+                        FormField::Kind => f.cycle_kind(delta),
                         FormField::Color => f.cycle_color(delta),
                         _ => f.cycle_calendar(delta),
                     }

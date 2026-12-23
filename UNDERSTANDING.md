@@ -334,6 +334,24 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   for more), else the latest started; an event's title goes on its first
   line where it is shown (`labelled`); overlaps are `⚠`. Scrolls to the
   selected event, else now, else work start.
+- **Special kinds** (`model::Kind`: Event, OutOfOffice, FocusTime, Home,
+  Office, Elsewhere; `Event.event_type`, `Event.working_location`,
+  `Event::kind()`, `working_place()`). `FormField::Kind`, after Repeat:
+  choosable only for a new event on the main calendar (`FormState.primary`,
+  `kind_choosable`); a special kind skips Meet, Guests, Notify, Reminder,
+  Colour (and Location except office/elsewhere). `validate` drops those,
+  turns an all-day out-of-office or focus time into midnight to midnight,
+  and errors if the calendar isn't the main one. `kind_warning` names what
+  will be left off. `calendar::special_kind` writes `eventType` and the
+  properties on create; on patch only `workingLocationProperties` (Google
+  can't change the type). Working locations are transparent and public.
+- **Second time zone** (`src/zones.rs`, `SecondZone { tz: chrono_tz::Tz,
+  label }`, settings `second_zone` + `second_zone_label`, default label the
+  city; `App.zone`, `FormState.zone`). `there`/`here` convert wall-clock
+  times; `strip` takes the label off the end of a typed time; the form reads
+  such a start there, and such an end against the start as it is there.
+  Shown in the now line, details, form previews, free time (wider box) and
+  the week view's time column (gutter doubled).
 - **Rooms** (`src/rooms.rs`, `app/rooms.rs`). Google books a room by
   inviting it as a `resource` attendee (`…@resource.calendar.google.com`).
   The org's room list (Admin SDK Directory API) needs admin rights, so

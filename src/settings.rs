@@ -31,6 +31,8 @@ pub struct Settings {
     pub agenda_days: Option<i64>,
     pub start_in_agenda: Option<bool>,
     pub meet_by_default: Option<bool>,
+    /// `second_zone` (and `second_zone_label`): another time zone to show.
+    pub second_zone: Option<crate::zones::SecondZone>,
     /// `[groups]`: name → the addresses in it, in file order.
     pub groups: Vec<(String, Vec<String>)>,
 }
@@ -54,6 +56,8 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     let mut problems = Vec::new();
     // Inside `[groups]` (TOML: every key after it belongs to it).
     let mut in_groups = false;
+    // Read together at the end (in either order).
+    let (mut zone, mut zone_label, mut label_line) = (None, None, None);
     for (n, raw) in text.lines().enumerate() {
         let line = strip_comment(raw).trim();
         if line.is_empty() {
@@ -105,11 +109,28 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             "meet_by_default" => parse_bool(value)
                 .map(|v| s.meet_by_default = Some(v))
                 .ok_or_else(|| bad("true or false")),
+            "second_zone" => {
+                zone = Some((n + 1, value.to_string()));
+                Ok(())
+            }
+            "second_zone_label" => {
+                zone_label = Some(value.to_string());
+                label_line = Some(n + 1);
+                Ok(())
+            }
             _ => Err(format!("line {}: unknown setting \"{key}\"", n + 1)),
         };
         if let Err(p) = result {
             problems.push(p);
         }
+    }
+    if let Some((n, name)) = zone {
+        match crate::zones::SecondZone::new(&name, zone_label.as_deref()) {
+            Ok(z) => s.second_zone = Some(z),
+            Err(why) => problems.push(format!("line {n}: second_zone: {why}")),
+        }
+    } else if let Some(n) = label_line {
+        problems.push(format!("line {n}: second_zone_label needs second_zone"));
     }
     (s, problems)
 }
@@ -225,6 +246,8 @@ mod tests {
              remind_minutes = 10\n\
              agenda_days = 7\n\
              start_in_agenda = true\n\
+             second_zone_label = \"LA\"\n\
+             second_zone = \"America/Los_Angeles\"\n\
              meet_by_default = false\n",
         );
         assert!(problems.is_empty(), "{problems:?}");
@@ -236,9 +259,26 @@ mod tests {
                 agenda_days: Some(7),
                 start_in_agenda: Some(true),
                 meet_by_default: Some(false),
+                second_zone: Some(
+                    crate::zones::SecondZone::new("America/Los_Angeles", Some("LA")).unwrap()
+                ),
                 groups: vec![],
             }
         );
+    }
+
+    #[test]
+    fn a_bad_second_zone() {
+        let (s, problems) = parse("second_zone = \"Mars/Olympus\"\n");
+        assert_eq!(s.second_zone, None);
+        assert_eq!(
+            problems,
+            [
+                "line 1: second_zone: \"Mars/Olympus\" isn't a time zone (try \"America/Los_Angeles\")"
+            ]
+        );
+        let (_, problems) = parse("\nsecond_zone_label = LA\n");
+        assert_eq!(problems, ["line 2: second_zone_label needs second_zone"]);
     }
 
     #[test]

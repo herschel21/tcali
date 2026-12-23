@@ -62,7 +62,16 @@ impl App {
         if let Some(i) = f.calendars.iter().position(|c| c.0 == r.calendar) {
             f.calendar = i;
         }
-        f.location = TextInput::new(ev.location.as_deref().unwrap_or(""));
+        f.location = TextInput::new(
+            ev.location
+                .clone()
+                .or_else(|| ev.working_place())
+                .as_deref()
+                .unwrap_or(""),
+        );
+        f.kind = ev.kind();
+        f.primary = self.primary_id();
+        f.zone = self.zone.clone();
         f.reminder = ev.reminder().or(Some(model::Reminder::Default));
         f.color = ev.color_id.clone();
         // A copy gets its own call: never the original's link.

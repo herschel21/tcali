@@ -126,6 +126,23 @@ and delete them afterwards.
       details; `w` back to the day; `A` goes to the agenda
 - [ ] Small (80×24) and large terminals: the grid fits and stays readable
 
+### Special events and a second time zone
+- [ ] `n` → Kind `Out of office`, all-day, a day next week → save → web UI:
+      out of office that day; an invite sent to you then is declined
+- [ ] `n` → Kind `Focus time`, 1h → save → web UI: focus time, declines
+      clashing invites; Chat status is Do not disturb during it
+- [ ] `n` → Kind `Working from the office`, Location `Building 4`, all-day →
+      save → web UI shows the office; `e` → change the place → web UI updated
+- [ ] `Working from home` and `Working elsewhere` the same way
+- [ ] Guests or Meet added, then Kind changed: the form says they'll be left
+      off; saved event has none
+- [ ] Out of office or focus time created in the web UI: tagged `away` /
+      `focus` in the list; details show the kind
+- [ ] Settings `second_zone = "America/Los_Angeles"`, label `LA`: the now
+      line, details, free time and the week view show LA times
+- [ ] `n` → Start `tomorrow 9am LA`, End `10:30 LA` → the previews show both
+      times → save → web UI: right time (check in both zones)
+
 ### Safety
 - [ ] No duplicate events after create → edit → refresh cycles
 - [ ] Existing personal events unchanged (spot-check a few in the web UI)

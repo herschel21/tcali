@@ -32,9 +32,11 @@ mod pick_people;
 mod quick_add;
 mod rooms;
 mod search_series;
+mod special;
 mod status;
 mod ux;
 mod week;
+mod zones;
 
 fn day(y: i32, m: u32, d: u32) -> NaiveDate {
     NaiveDate::from_ymd_opt(y, m, d).unwrap()
@@ -639,4 +641,11 @@ fn day_with_calls() -> Vec<Event> {
         client,
         timed("l", "Lunch", today(), (13, 0), (14, 0)),
     ]
+}
+
+fn form_mut(app: &mut App) -> &mut tcali::app::FormState {
+    match &mut app.modal {
+        Some(Modal::Form(f)) => f,
+        other => panic!("no form: {other:?}"),
+    }
 }

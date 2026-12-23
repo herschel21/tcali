@@ -128,6 +128,8 @@ pub enum ListLine {
         recurring: bool,
         /// It overlaps another of your events (`⚠`).
         clash: bool,
+        /// A special kind's tag (`away`, `focus`, `home`…); empty if none.
+        kind: &'static str,
     },
     /// The current-time marker (today only), e.g. `now 10:42`.
     Now(String),
@@ -145,6 +147,7 @@ fn list_row(app: &App, r: &crate::app::Row, d: NaiveDate, selected: bool) -> Lis
         color: app.row_color(r),
         recurring: r.event.is_recurring(),
         clash: app.row_clashes(r),
+        kind: r.event.kind().tag(),
     }
 }
 
@@ -170,7 +173,7 @@ fn agenda_lines(app: &App) -> (Vec<ListLine>, Option<usize>) {
         }));
         return (lines, None);
     }
-    let now_line = || ListLine::Now(format!("now {}", app.now.format("%H:%M")));
+    let now_line = || ListLine::Now(now_text(app));
     let mut now_shown = false;
     let mut today_timed = false;
     let mut cursor_line = None;
@@ -221,7 +224,7 @@ pub fn event_list_lines(app: &App) -> (Vec<ListLine>, Option<usize>) {
         return (lines, None);
     }
     let is_today = app.selected_day == app.today;
-    let now_line = || ListLine::Now(format!("now {}", app.now.format("%H:%M")));
+    let now_line = || ListLine::Now(now_text(app));
     let mut now_shown = false;
     let mut cursor_line = None;
     let mut in_timed = false;
@@ -379,6 +382,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             match f.focus {
                 FormField::Calendar => v.push(("←/→", "calendar")),
                 FormField::Repeat => v.push(("←/→", "repeat")),
+                FormField::Kind => v.push(("←/→", "out of office, focus, working location")),
                 FormField::Reminder => v.push(("←/→", "reminder")),
                 FormField::Color => v.push(("←/→", "colour")),
                 FormField::Notify => v.push(("Space", "email guests")),
@@ -520,6 +524,14 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Some(Modal::Search(se)) => draw_search(frame, se, app, area),
         Some(Modal::Free(st)) => draw_free(frame, st, app, area),
         None => {}
+    }
+}
+
+/// `now 14:20` (and `· 00:50 LA` with a second zone).
+fn now_text(app: &App) -> String {
+    match &app.zone {
+        Some(z) => format!("now {} · {}", app.now.format("%H:%M"), z.time(app.now)),
+        None => format!("now {}", app.now.format("%H:%M")),
     }
 }
 
@@ -687,6 +699,7 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                 color,
                 recurring,
                 clash,
+                kind,
             } => {
                 let marker = if phase == Phase::Ongoing && !declined {
                     "● "
@@ -708,6 +721,13 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                         "↻".into()
                     } else {
                         format!("↻ {tag}")
+                    };
+                }
+                if !kind.is_empty() {
+                    tag = if tag.is_empty() {
+                        kind.to_string()
+                    } else {
+                        format!("{kind} {tag}")
                     };
                 }
                 let warn = if clash && !declined { "⚠ " } else { "" };
@@ -793,8 +813,22 @@ fn day_span(r: &crate::app::Row, d: NaiveDate) -> Option<(i64, i64)> {
 fn draw_week(frame: &mut Frame, app: &App, area: Rect) {
     let days = app.week_days();
     let width = area.width as usize;
-    let col = ((area.width.saturating_sub(WEEK_GUTTER)) / 7).max(4) as usize;
-    let gutter = WEEK_GUTTER as usize;
+    // With a second zone, its time too: `09:00 20:30`.
+    let gutter_w = if app.zone.is_some() {
+        WEEK_GUTTER * 2
+    } else {
+        WEEK_GUTTER
+    };
+    let col = ((area.width.saturating_sub(gutter_w)) / 7).max(4) as usize;
+    let gutter = gutter_w as usize;
+    let there = |mins: i64| match &app.zone {
+        Some(z) => {
+            let t =
+                app.selected_day.and_hms_opt(0, 0, 0).expect("midnight") + Duration::minutes(mins);
+            format!(" {}", z.there(t).format("%H:%M"))
+        }
+        None => String::new(),
+    };
     let selected = app.selected_row().map(|r| r.id.clone());
     let header_style = bold().bg(PANEL).fg(ACCENT);
     let first = days[0].0;
@@ -810,7 +844,14 @@ fn draw_week(frame: &mut Frame, app: &App, area: Rect) {
         header_style,
     )];
     // Day names.
-    let mut spans = vec![Span::raw(" ".repeat(gutter))];
+    let zone_head = app
+        .zone
+        .as_ref()
+        .map_or(String::new(), |z| format!("      {}", z.label));
+    let mut spans = vec![Span::styled(
+        pad(ellipsize(&zone_head, gutter), gutter),
+        Style::new().fg(DIM),
+    )];
     for (d, _) in &days {
         let text = pad(format!(" {} {}", d.format("%a"), d.day()), col);
         let style = if *d == app.selected_day {
@@ -907,12 +948,23 @@ fn draw_week(frame: &mut Frame, app: &App, area: Rect) {
         let now_here = days.iter().any(|(d, _)| *d == app.today) && (t0..t1).contains(&now_min);
         let gutter_text = if now_here {
             Span::styled(
-                pad(format!("{:02}:{:02}", now_min / 60, now_min % 60), gutter),
+                pad(
+                    format!(
+                        "{:02}:{:02}{}",
+                        now_min / 60,
+                        now_min % 60,
+                        app.zone.as_ref().map_or(String::new(), |z| format!(
+                            " {}",
+                            z.there(app.now).format("%H:%M")
+                        ))
+                    ),
+                    gutter,
+                ),
                 bold().fg(ERROR),
             )
         } else if i % per_hour == 0 {
             Span::styled(
-                pad(format!("{:02}:00", t0 / 60), gutter),
+                pad(format!("{:02}:00{}", t0 / 60, there(t0)), gutter),
                 Style::new().fg(DIM),
             )
         } else {
@@ -1302,6 +1354,25 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
         ]
     };
     frame.render_widget(Paragraph::new(Line::from(repeat_line)), rows[10]);
+    let mut kind_line = vec![];
+    if !f.kind_shown() {
+    } else if f.kind_choosable() {
+        kind_line.push(Span::styled(" Kind      ", Style::new().fg(DIM)));
+        kind_line.push(Span::styled(
+            format!("‹ {} ›", f.kind.label()),
+            switch(f.focus == FormField::Kind),
+        ));
+    } else {
+        kind_line.push(Span::styled(" Kind      ", Style::new().fg(DIM)));
+        kind_line.push(Span::raw(f.kind.label()));
+    }
+    if f.kind_shown() && !f.kind_note().is_empty() {
+        kind_line.push(Span::styled(
+            format!("  {}", f.kind_note()),
+            Style::new().fg(DIM),
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(kind_line)), rows[11]);
 
     let (start_hint, end_hint) = time_hints(f.all_day);
     // On the focused time field, to the right of its value: what to type.
@@ -1428,7 +1499,10 @@ fn draw_form(frame: &mut Frame, f: &FormState, app: &App, area: Rect) {
     );
 
     // The error line; when there is none, a clash warning.
-    let warning = app.form_room_warning(f).or_else(|| app.form_clash(f));
+    let warning = f
+        .kind_warning()
+        .or_else(|| app.form_room_warning(f))
+        .or_else(|| app.form_clash(f));
     let (msg, style) = match warning {
         Some(w) if f.error.is_empty() => (w, bold().fg(WARNING)),
         _ => (f.error.clone(), bold().fg(ERROR)),
@@ -1706,6 +1780,7 @@ fn focus_rows(focus: FormField) -> (u16, u16) {
         FormField::AllDay | FormField::Meet => (8, 8),
         FormField::Calendar => (9, 9),
         FormField::Repeat => (10, 10),
+        FormField::Kind => (11, 11),
         FormField::Guests | FormField::Notify => (12, 13),
         FormField::Location => (14, 15),
         FormField::Description => (16, 17),
@@ -1755,9 +1830,11 @@ fn form_layout(inner: Rect, focus: FormField) -> FormLayout {
 
 /// The free-time finder: a length, then the open gaps.
 fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
+    // Wider with a second zone: its times go on each line too.
+    let widest = if app.zone.is_some() { 82 } else { 64 };
     let rect = centered(
         area,
-        area.width.saturating_sub(4).min(64),
+        area.width.saturating_sub(4).min(widest),
         area.height.saturating_sub(2),
     );
     frame.render_widget(Clear, rect);
@@ -1868,8 +1945,12 @@ fn draw_free(frame: &mut Frame, st: &FreeState, app: &App, area: Rect) {
         } else {
             Style::new().fg(FG)
         };
+        let there = app
+            .zone
+            .as_ref()
+            .map_or(String::new(), |z| format!("   {}", z.span(s.start, s.end)));
         let text = format!(
-            " {day:<11} {} – {}   {}",
+            " {day:<11} {} – {}   {}{there}",
             s.start.format("%H:%M"),
             s.end.format("%H:%M"),
             crate::when::length_text(s.start, s.end, false)
@@ -2105,8 +2186,14 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
             ),
             Style::new().fg(FG),
         ),
-        Line::raw(""),
     ];
+    if let (Some(z), Some(s), Some(e)) = (&app.zone, d.row.start, d.row.end) {
+        lines.push(Line::styled(
+            z.span(s.naive_local(), e.naive_local()),
+            Style::new().fg(DIM),
+        ));
+    }
+    lines.push(Line::raw(""));
     if let Some(c) = app
         .calendar(&d.row.calendar)
         .filter(|_| app.calendars().len() > 1)
@@ -2142,6 +2229,22 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
     }
     for phone in links::phone_entries(ev) {
         lines.push(Line::from(vec![label("Dial-in"), Span::raw(phone)]));
+    }
+    let kind = ev.kind();
+    if kind.is_special() {
+        let mut text = kind.label().to_string();
+        if let Some(place) = ev.working_place() {
+            text = format!("{text}: {place}");
+        }
+        let note = match kind {
+            model::Kind::OutOfOffice | model::Kind::FocusTime => "  declines clashing invitations",
+            _ => "",
+        };
+        lines.push(Line::from(vec![
+            label("Kind"),
+            Span::styled(text, bold().fg(ACCENT)),
+            Span::styled(note, Style::new().fg(DIM)),
+        ]));
     }
     if let Some(loc) = ev.location.as_deref().filter(|l| !l.trim().is_empty()) {
         lines.push(Line::from(vec![
