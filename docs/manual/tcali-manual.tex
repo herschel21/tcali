@@ -244,7 +244,7 @@ your events and sign-in stay between your machine and Google
 If you have used Rust and Google Cloud before, this is all there is to it:
 
 \begin{enumerate}
-  \item Install: download it (section~\ref{sec:download}), or build it
+  \item Install: on Linux, download it (section~\ref{sec:download}); or build it
         with Cargo (section~\ref{sec:build}).
   \item Create an OAuth client of type \emph{Desktop app}, with the Google
         Calendar API enabled; download it as \file{credentials.json}.
@@ -262,23 +262,16 @@ everything TCALI can do.
 
 \subsection{Download it}\label{sec:download}
 
-Ready-made versions are on the
-\href{https://github.com/herschel21/tcali/releases}{releases page}, for
-Linux on a normal PC and for Macs with Apple Silicon (M1 or later). One
+A ready-made version for Linux on a normal PC (any distribution) is on the
+\href{https://github.com/herschel21/tcali/releases}{releases page}. One
 command downloads TCALI and puts the \texttt{tcali} command in
 \file{\string~/.local/bin}:
 
 \begin{shell}
 \begin{Verbatim}
-# Linux
 mkdir -p ~/.local/bin
 curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/\
 tcali-linux-x86_64.tar.gz | tar xz -C ~/.local/bin tcali
-
-# Mac (Apple Silicon)
-mkdir -p ~/.local/bin
-curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/\
-tcali-macos-arm64.tar.gz | tar xz -C ~/.local/bin tcali
 \end{Verbatim}
 \end{shell}
 
@@ -289,16 +282,9 @@ Check it works with \texttt{tcali -{}-version}. If the terminal says
 file (\file{\string~/.zshrc} or \file{\string~/.bashrc}) and open a new
 terminal.
 
-\begin{tip}[Downloaded it in a browser on a Mac?]
-macOS blocks programs downloaded in a browser that aren't signed by Apple.
-Downloaded with \texttt{curl} as above, TCALI just runs. If you used a
-browser, allow it once with
-\texttt{xattr -d com.apple.quarantine \string~/.local/bin/tcali}.
-\end{tip}
-
 \subsection{Or: build it with Rust}\label{sec:build}
 
-On other systems (an Intel Mac, Linux on ARM, \ldots), or to get the very
+On a Mac or other systems (Linux on ARM, \ldots), or to get the very
 latest code, build TCALI yourself. It is written in Rust; if you don't have
 Rust yet, install it with \emph{rustup}, the official installer:
 
