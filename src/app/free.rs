@@ -88,45 +88,6 @@ impl App {
             .collect()
     }
 
-    /// Minutes of day `d` taken by your busy events (overlaps counted
-    /// once), for the week strip's bars.
-    pub fn busy_minutes(&self, d: NaiveDate) -> i64 {
-        let (day0, day1) = (
-            d.and_hms_opt(0, 0, 0).expect("midnight"),
-            (d + chrono::Duration::days(1))
-                .and_hms_opt(0, 0, 0)
-                .expect("midnight"),
-        );
-        let mut spans: Vec<(NaiveDateTime, NaiveDateTime)> = self
-            .busy_rows()
-            .into_iter()
-            .filter_map(|r| Some((r.start?.naive_local(), r.end?.naive_local())))
-            .map(|(s, e)| (s.max(day0), e.min(day1)))
-            .filter(|(s, e)| s < e)
-            .collect();
-        spans.sort();
-        let mut total = 0;
-        let mut until = day0;
-        for (s, e) in spans {
-            let s = s.max(until);
-            if e > s {
-                total += (e - s).num_minutes();
-                until = e;
-            }
-        }
-        total
-    }
-
-    /// What's next: the event on now (the earliest started), else the next
-    /// to start, among your timed events you haven't declined.
-    pub fn up_next(&self) -> Option<&Row> {
-        self.my_rows()
-            .into_iter()
-            .filter(|r| !r.declined && !r.is_all_day())
-            .filter(|r| r.end.is_some_and(|e| e.naive_local() > self.now))
-            .min_by_key(|r| r.start)
-    }
-
     fn blocks(r: &Row) -> bool {
         !r.declined && !r.is_all_day() && !r.event.shows_as_free() && r.start.is_some()
     }
