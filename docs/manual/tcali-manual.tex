@@ -9,7 +9,7 @@
 % ---------------------------------------------------------------- settings --
 % Where people get the source code.
 \newcommand{\repourl}{https://github.com/herschel21/tcali.git}
-\newcommand{\tcaliversion}{0.3.0}
+\newcommand{\tcaliversion}{0.4.0}
 
 % ------------------------------------------------------------------ fonts --
 \usepackage{fontspec}
@@ -231,7 +231,8 @@ your events and sign-in stay between your machine and Google
   \item \textbf{A terminal} at least 80 columns by 24 lines, with UTF-8 and a
         font that has box-drawing characters (any modern terminal does).
         True-colour support makes calendar colours show properly.
-  \item \textbf{Rust} 1.88 or newer, to build TCALI (section~\ref{sec:install}).
+  \item \textbf{Rust} 1.88 or newer, only if you build TCALI yourself
+        (section~\ref{sec:install}); the downloads need nothing else.
   \item \textbf{A Google account} with Google Calendar, and access to the
         Google Cloud Console to create a sign-in key, once
         (section~\ref{sec:google}). Your organization may hand you that key
@@ -243,7 +244,8 @@ your events and sign-in stay between your machine and Google
 If you have used Rust and Google Cloud before, this is all there is to it:
 
 \begin{enumerate}
-  \item Install: \texttt{cargo install -{}-git \repourl}.
+  \item Install: download it (section~\ref{sec:download}), or build it
+        with Cargo (section~\ref{sec:build}).
   \item Create an OAuth client of type \emph{Desktop app}, with the Google
         Calendar API enabled; download it as \file{credentials.json}.
   \item Put \file{credentials.json} in the app folder, which
@@ -258,10 +260,47 @@ everything TCALI can do.
 % ====================================================================== %
 \section{Installing TCALI}\label{sec:install}
 
-\subsection{Install Rust}
+\subsection{Download it}\label{sec:download}
 
-TCALI is written in Rust and is built from source. If you don't have Rust
-yet, install it with \emph{rustup}, the official installer:
+Ready-made versions are on the
+\href{https://github.com/herschel21/tcali/releases}{releases page}, for
+Linux on a normal PC and for Macs with Apple Silicon (M1 or later). One
+command downloads TCALI and puts the \texttt{tcali} command in
+\file{\string~/.local/bin}:
+
+\begin{shell}
+\begin{Verbatim}
+# Linux
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/\
+tcali-linux-x86_64.tar.gz | tar xz -C ~/.local/bin tcali
+
+# Mac (Apple Silicon)
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/\
+tcali-macos-arm64.tar.gz | tar xz -C ~/.local/bin tcali
+\end{Verbatim}
+\end{shell}
+
+Check it works with \texttt{tcali -{}-version}. If the terminal says
+\shown{command not found}, \file{\string~/.local/bin} isn't on your
+\texttt{PATH} yet: add the line
+\texttt{export PATH="\$HOME/.local/bin:\$PATH"} to your shell's start-up
+file (\file{\string~/.zshrc} or \file{\string~/.bashrc}) and open a new
+terminal.
+
+\begin{tip}[Downloaded it in a browser on a Mac?]
+macOS blocks programs downloaded in a browser that aren't signed by Apple.
+Downloaded with \texttt{curl} as above, TCALI just runs. If you used a
+browser, allow it once with
+\texttt{xattr -d com.apple.quarantine \string~/.local/bin/tcali}.
+\end{tip}
+
+\subsection{Or: build it with Rust}\label{sec:build}
+
+On other systems (an Intel Mac, Linux on ARM, \ldots), or to get the very
+latest code, build TCALI yourself. It is written in Rust; if you don't have
+Rust yet, install it with \emph{rustup}, the official installer:
 
 \begin{shell}
 \begin{Verbatim}
@@ -272,9 +311,7 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 Open a new terminal afterwards and check it with \texttt{cargo -{}-version}.
 If you already have Rust, \texttt{rustup update} brings it up to date.
 
-\subsection{Install TCALI}
-
-The simplest way is to let Cargo fetch, build and install it in one step:
+Then let Cargo fetch, build and install TCALI in one step:
 
 \begin{shell}
 \begin{Verbatim}[commandchars=\\\{\}]
@@ -286,7 +323,7 @@ This takes a minute or two. It puts the \texttt{tcali} command in
 \file{\string~/.cargo/bin}, which the Rust installer already added to your
 \texttt{PATH}. Check it works with \texttt{tcali -{}-version}.
 
-\subsubsection{Or: build it from a copy of the code}
+\subsubsection*{Or: build it from a copy of the code}
 
 If you want the code itself, for example to change it:
 
@@ -349,7 +386,11 @@ in.
 
 \subsection{Updating}
 
-To update, run the install command again with \texttt{-{}-force}:
+To update a downloaded TCALI, run the download command again. The
+releases page lists what's new in each version.
+
+If you installed it with Cargo, run the install command again with
+\texttt{-{}-force}:
 
 \begin{shell}
 \begin{Verbatim}[commandchars=\\\{\}]

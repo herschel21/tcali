@@ -59,19 +59,33 @@ Setup takes about ten minutes, once. You need **Linux or macOS** and a **Google 
 
 ### 1. Install TCALI
 
-TCALI is built with Rust. If you don't have it, install it first (and open a new terminal afterwards):
+**Download it** (Linux on a normal PC, or a Mac with Apple Silicon: M1 or later). This puts the `tcali` command in `~/.local/bin`:
+
+```sh
+# Linux
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/tcali-linux-x86_64.tar.gz | tar xz -C ~/.local/bin tcali
+
+# Mac (Apple Silicon)
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/herschel21/tcali/releases/latest/download/tcali-macos-arm64.tar.gz | tar xz -C ~/.local/bin tcali
+```
+
+Check it with `tcali --version`. If the terminal says *command not found*, add `~/.local/bin` to your PATH: run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc` (or `~/.bashrc`) and open a new terminal.
+
+> **Mac tip:** downloaded this way, TCALI just runs. If you download the file in a browser instead, macOS blocks it the first time because it isn't signed by Apple. Run `xattr -d com.apple.quarantine ~/.local/bin/tcali` once to allow it.
+
+<details>
+<summary><b>Other systems (Intel Mac, ARM Linux…): build it with Rust</b></summary>
+
+<br>
+
+Install Rust (and open a new terminal afterwards), then TCALI:
 
 ```sh
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
-
-Then install TCALI:
-
-```sh
 cargo install --git https://github.com/herschel21/tcali.git
 ```
 
-This adds the `tcali` command. Check it with `tcali --version`.
+</details>
 
 ### 2. Create your Google sign-in key
 
@@ -214,7 +228,7 @@ Only your user account can read your sign-in and saved events. To withdraw acces
 - **"Google: not connected — put credentials.json in …"**: the file isn't in the folder the message names. Browsers often save it as `client_secret_….json`, so rename it.
 - **"Access blocked" when signing in**: your app is *External*, and your account isn't one of its test users. Add it (step 2.3).
 - **Asked to sign in again after a week**: see the tip in step 2.
-- **Updating:** run `cargo install --force --git https://github.com/herschel21/tcali.git`. You stay signed in.
+- **Updating:** run the download command from step 1 again (or `cargo install --force --git https://github.com/herschel21/tcali.git` if you built it). You stay signed in. New versions are listed on the [releases page](https://github.com/herschel21/tcali/releases).
 
 ## The full guide
 
