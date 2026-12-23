@@ -54,6 +54,9 @@ const GOOGLE_TOKEN_URIS: &[&str] = &[
 const LOGIN_TIMEOUT: StdDuration = StdDuration::from_secs(300);
 /// Treat a token as expired this long before it really is.
 const EXPIRY_SKEW_SECS: i64 = 60;
+/// A token server's answer is a few hundred bytes; anything past this is
+/// refused rather than read.
+const MAX_TOKEN_REPLY_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthError(pub String);
@@ -524,7 +527,8 @@ fn refresh(
         .send()
         .map_err(|e| RefreshError::Other(e.to_string()))?;
     let status = resp.status();
-    let body = resp.text().unwrap_or_default();
+    let body = read_body(resp, MAX_TOKEN_REPLY_BYTES)
+        .map_err(|e| RefreshError::Other(format!("token server: {e}")))?;
     if !status.is_success() {
         let err: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
         let code = err.get("error").and_then(Value::as_str).unwrap_or("");
@@ -619,7 +623,8 @@ fn browser_flow(
         .send()
         .map_err(|e| err(format!("token exchange failed: {e}")))?;
     let status = resp.status();
-    let body = resp.text().unwrap_or_default();
+    let body = read_body(resp, MAX_TOKEN_REPLY_BYTES)
+        .map_err(|e| err(format!("token exchange failed: {e}")))?;
     if !status.is_success() {
         return Err(err(format!(
             "token exchange failed: HTTP {}: {body}",
@@ -720,6 +725,29 @@ fn handle_redirect(
         html.len()
     );
     Some(result)
+}
+
+/// A reply's body as text, refused if it is over `limit` bytes: by its
+/// `Content-Length` before reading, else as soon as the read passes the
+/// limit (so an oversized reply is never held in memory whole).
+pub fn read_body(resp: reqwest::blocking::Response, limit: u64) -> Result<String, String> {
+    let too_large = || {
+        format!(
+            "the answer was too large (over {} MB)",
+            limit.div_ceil(1024 * 1024)
+        )
+    };
+    if resp.content_length().is_some_and(|n| n > limit) {
+        return Err(too_large());
+    }
+    let mut buf = Vec::new();
+    resp.take(limit + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    if buf.len() as u64 > limit {
+        return Err(too_large());
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
 /// Compare secrets in time that doesn't depend on where they differ.
@@ -1013,6 +1041,35 @@ mod tests {
         );
         assert_eq!(granted_scopes(None).len(), SCOPES.len());
         assert_eq!(granted_scopes(Some(" ")).len(), SCOPES.len());
+    }
+
+    #[test]
+    fn oversized_replies_are_refused_while_reading() {
+        // A server that sends no Content-Length, so the limit has to hold
+        // while reading, then one that announces its size up front.
+        fn serve(head: &'static str, body_len: usize) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            std::thread::spawn(move || {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut req = [0u8; 1024];
+                let _ = s.read(&mut req);
+                let head = head.replace("{len}", &body_len.to_string());
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(&vec![b'x'; body_len]);
+            });
+            format!("http://{addr}/")
+        }
+        let http = reqwest::blocking::Client::new();
+        let get = |url: String, limit| read_body(http.get(url).send().unwrap(), limit);
+        let streamed = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+        let sized = "HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n";
+        assert_eq!(get(serve(streamed, 500), 1000).unwrap().len(), 500);
+        assert_eq!(get(serve(streamed, 1000), 1000).unwrap().len(), 1000);
+        let e = get(serve(streamed, 5000), 1000).unwrap_err();
+        assert!(e.contains("too large"), "{e}");
+        let e = get(serve(sized, 5000), 1000).unwrap_err();
+        assert!(e.contains("too large"), "{e}");
     }
 
     #[test]

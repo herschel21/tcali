@@ -13,6 +13,16 @@ use crate::model::{CalendarInfo, Event, EventPayload, EventTime, Kind, Reminder}
 /// Google Calendar API v3 root.
 pub const API_BASE: &str = "https://www.googleapis.com/calendar/v3";
 
+/// Largest API answer read (a page of 2500 events with long descriptions
+/// is a few MB). Others' calendars are what makes answers big: one stuffed
+/// with huge events can't run TCALI out of memory.
+pub const MAX_REPLY_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Most events loaded from one calendar in one go (a range, a year of guest
+/// lists, a search): far past any real calendar (a year at this limit is
+/// ~68 events a day). Past it that calendar fails to load, the others don't.
+pub const MAX_LIST_ITEMS: usize = 25_000;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApiError {
     /// Credentials missing or sign-in/refresh failed.
@@ -518,6 +528,9 @@ pub struct GoogleCalendar {
     base: String,
     /// Token endpoint replacing Google's (tests only; see `with_token_server`).
     token_server: Option<String>,
+    /// [`MAX_REPLY_BYTES`] and [`MAX_LIST_ITEMS`] (smaller in tests).
+    max_reply_bytes: u64,
+    max_list_items: usize,
 }
 
 impl GoogleCalendar {
@@ -533,7 +546,16 @@ impl GoogleCalendar {
             notify,
             base: API_BASE.to_string(),
             token_server: None,
+            max_reply_bytes: MAX_REPLY_BYTES,
+            max_list_items: MAX_LIST_ITEMS,
         }
+    }
+
+    /// Smaller size limits (tests: the real ones need megabytes).
+    pub fn with_limits(mut self, max_reply_bytes: u64, max_list_items: usize) -> Self {
+        self.max_reply_bytes = max_reply_bytes;
+        self.max_list_items = max_list_items;
+        self
     }
 
     /// Talk to another API root (the tests' local mock server).
@@ -589,7 +611,14 @@ impl GoogleCalendar {
                 auth::invalidate_access_token(&self.paths);
                 continue;
             }
-            let text = resp.text().unwrap_or_default();
+            let text = match auth::read_body(resp, self.max_reply_bytes) {
+                Ok(text) => text,
+                Err(e) if status.is_success() => {
+                    return Err(ApiError::Api(format!("Google's {e}")));
+                }
+                // An error answer we couldn't read: its status says enough.
+                Err(_) => String::new(),
+            };
             if !status.is_success() {
                 let msg = serde_json::from_str::<Value>(&text)
                     .ok()
@@ -644,6 +673,12 @@ impl GoogleCalendar {
                 .unwrap_or(Value::Null);
             if let Some(list) = page.get("items").and_then(Value::as_array) {
                 items.extend(list.iter().cloned());
+            }
+            if items.len() > self.max_list_items {
+                return Err(ApiError::Api(format!(
+                    "too many events to load (over {})",
+                    self.max_list_items
+                )));
             }
             page_token = page
                 .get("nextPageToken")

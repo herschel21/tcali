@@ -540,6 +540,42 @@ fn events_are_listed_from_any_calendar_with_paging() {
 }
 
 #[test]
+fn a_calendar_too_big_to_load_fails_alone() {
+    let mock = Mock::start();
+    seed(&mock);
+    let from = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+    let to = from + Duration::days(120);
+
+    // More events than the limit (3 holidays, in pages of 2): refused once
+    // past it, not loaded whole; a smaller calendar still loads.
+    let (g, _) = client(&mock, "too-many");
+    let mut g = g.with_limits(tcali::calendar::MAX_REPLY_BYTES, 2);
+    let err = g.list_range(HOLIDAYS, from, to).unwrap_err();
+    assert_eq!(
+        err,
+        ApiError::Api("too many events to load (over 2)".into())
+    );
+    assert_eq!(g.list_range("me@example.com", from, to).unwrap().len(), 1);
+    let mut g = g.with_limits(tcali::calendar::MAX_REPLY_BYTES, 3);
+    assert_eq!(g.list_range(HOLIDAYS, from, to).unwrap().len(), 3);
+
+    // A reply over the size limit (someone's calendar stuffed with a huge
+    // description) is refused, never read into memory whole.
+    mock.st().events.get_mut(HOLIDAYS).unwrap().push(json!({
+        "id": "huge", "summary": "Huge", "description": "x".repeat(20_000),
+        "start": {"date": "2026-02-10"}, "end": {"date": "2026-02-11"},
+    }));
+    let (g, _) = client(&mock, "too-large");
+    let mut g = g.with_limits(8 * 1024, tcali::calendar::MAX_LIST_ITEMS);
+    let err = g.list_range(HOLIDAYS, from, to).unwrap_err();
+    assert!(
+        matches!(&err, ApiError::Api(m) if m.contains("answer was too large")),
+        "{err:?}"
+    );
+    assert_eq!(g.list_range("me@example.com", from, to).unwrap().len(), 1);
+}
+
+#[test]
 fn create_update_quick_add_and_delete() {
     let mock = Mock::start();
     seed(&mock);

@@ -74,6 +74,11 @@ rustls, `chrono`, `serde_json`. OAuth is implemented by hand in `auth.rs`
   (bidi overrides, zero-width, separators) out of the screen cells only
   (ratatui drops control characters but keeps these; event data is not
   changed, so RTL text round-trips to Google).
+- Size limits (`calendar::MAX_REPLY_BYTES` 32 MB per API answer,
+  `MAX_LIST_ITEMS` 25,000 events per calendar per load, 1 MB per token
+  answer): read with `auth::read_body` (refused by `Content-Length` or as
+  soon as the read passes the limit). Past a limit only that calendar's
+  load fails. Tests shrink them with `GoogleCalendar::with_limits`.
 
 ## File map
 
