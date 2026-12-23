@@ -391,6 +391,21 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   such a start there, and such an end against the start as it is there.
   Shown in the now line, details, form previews, free time (wider box) and
   the week view's time column (gutter doubled).
+- **Main screen extras** (`ui.rs`). List rows (`ListLine::Row`) also
+  carry `place` (`row_place`: the room's name, else the location up to its
+  first comma, never a link), `people` (`guest_emails().len()`), `answer`
+  (`row_answer`: only on others' invitations) and `when` (`row_when`: "in
+  …" within 12 h, "ends in …" when on now; minutes rounded up). The row
+  drops extras when narrow by priority (place 5, guests 4, answer 2), then
+  `when`, keeping 24 title characters. `details_panel_width`: a details
+  panel when the list is ≥ 105 columns wide (`draw_side_details`, the
+  details lines of the selected row). `draw_up_next` under the mini
+  calendar (`App::up_next`: the earliest-started undeclined timed event
+  not yet over, your calendars). `next_day_lines`: the next day under the
+  open day when it all fits (day view only; not selectable; `ListLine::Gap`).
+  `busy_bar` in the week strip from `App::busy_minutes` (busy rows clipped
+  to the day, overlaps once) against the work hours. The form is
+  `FORM_WIDTH` (70) wide.
 - **Rooms** (`src/rooms.rs`, `app/rooms.rs`). Google books a room by
   inviting it as a `resource` attendee (`…@resource.calendar.google.com`).
   The org's room list (Admin SDK Directory API) needs admin rights, so
