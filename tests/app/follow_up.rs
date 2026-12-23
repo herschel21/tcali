@@ -225,3 +225,26 @@ fn removing_someone_forgets_they_were_optional() {
         "added again: required"
     );
 }
+
+#[test]
+fn you_go_on_your_own_events_guest_list() {
+    // On your main calendar, you organize: your address goes with the save.
+    // (The review lists you, so TCALI knows your address.)
+    let mut fake = review_fake();
+    fake.others = multi_fake().others;
+    let mut app = started(&mut fake);
+    assert_eq!(app.my_email().as_deref(), Some("me@example.com"));
+    press(&mut app, "nSync");
+    tab_to(&mut app, FormField::Guests);
+    press(&mut app, "b@example.com,");
+    let (_, p) = saved(&mut app, &mut fake);
+    assert_eq!(p.me.as_deref(), Some("me@example.com"));
+
+    // On a team calendar, the calendar organizes it.
+    press(&mut app, "nSync");
+    tab_to(&mut app, FormField::Calendar);
+    app.handle_key(key(KeyCode::Right));
+    assert_ne!(form(&app).calendar_id(), "primary");
+    let (_, p) = saved(&mut app, &mut fake);
+    assert_eq!(p.me, None);
+}

@@ -143,6 +143,14 @@ and delete them afterwards.
 - [ ] `n` → Start `tomorrow 9am LA`, End `10:30 LA` → the previews show both
       times → save → web UI: right time (check in both zones)
 
+### You on your own events
+- [ ] `n` with one guest (B) on your main calendar → save → web UI: guests
+      are you (organizer, going) and B, as when made on the web
+- [ ] `e` on an event of yours with no guests → add B → save → web UI: you
+      and B
+- [ ] `e` → remove every guest → save → web UI: no guest list at all
+- [ ] A team calendar event with a guest: you are not added as a guest
+
 ### Safety
 - [ ] No duplicate events after create → edit → refresh cycles
 - [ ] Existing personal events unchanged (spot-check a few in the web UI)

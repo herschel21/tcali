@@ -211,6 +211,31 @@ pub fn merge_attendees(raw_event: &Value, emails: &[String], optional: &[String]
     Value::Array(out)
 }
 
+/// When you (`me`) organize the event: `list` with you on it, accepted, if
+/// it has anyone else (guests or a room), as Google's own page does, and
+/// empty if only you would be left. Without `me`, `list` as it is.
+pub fn with_me(list: Value, me: Option<&str>) -> Value {
+    let Some(me) = me else {
+        return list;
+    };
+    let Value::Array(mut list) = list else {
+        return json!([]);
+    };
+    let is_me = |a: &Value| {
+        a.get("self").and_then(Value::as_bool) == Some(true)
+            || a.get("email")
+                .and_then(Value::as_str)
+                .is_some_and(|e| e.eq_ignore_ascii_case(me))
+    };
+    if list.iter().all(is_me) {
+        return json!([]);
+    }
+    if !list.iter().any(is_me) {
+        list.insert(0, json!({ "email": me, "responseStatus": "accepted" }));
+    }
+    Value::Array(list)
+}
+
 /// A guest list with its rooms replaced by `room` (none when `None`).
 pub fn set_room(attendees: Value, room: Option<&str>) -> Value {
     let is_room = |a: &Value| {
@@ -393,7 +418,9 @@ pub fn event_body(p: &EventPayload, for_patch: bool) -> Result<Value, ApiError> 
         if let Some(Some(room)) = &p.room {
             list.push(json!({ "email": room, "resource": true }));
         }
-        if !list.is_empty() {
+        if let Value::Array(list) = with_me(Value::Array(list), p.me.as_deref())
+            && !list.is_empty()
+        {
             body["attendees"] = Value::Array(list);
         }
     }
@@ -717,7 +744,13 @@ impl CalendarBackend for GoogleCalendar {
             if let Some(room) = &payload.room {
                 list = set_room(list, room.as_deref());
             }
-            body["attendees"] = list;
+            // You, when you organize it, as Google's page lists the organizer.
+            let organizer = raw
+                .get("organizer")
+                .filter(|o| o.get("self").and_then(Value::as_bool) == Some(true))
+                .and_then(|o| o.get("email"))
+                .and_then(Value::as_str);
+            body["attendees"] = with_me(list, organizer);
             etag = raw.get("etag").and_then(Value::as_str).map(str::to_string);
         }
         // Version 1 only when adding Meet: with 0 Google ignores
@@ -1072,6 +1105,28 @@ mod tests {
                 .get("recurrence")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn the_organizer_is_listed_like_on_googles_page() {
+        let me = Some("me@example.com");
+        let b = json!({"email": "b@example.com"});
+        let room = json!({"email": "r@resource.calendar.google.com", "resource": true});
+        let accepted = json!({"email": "me@example.com", "responseStatus": "accepted"});
+        // Guests or a room: you first, accepted.
+        assert_eq!(with_me(json!([b]), me), json!([accepted, b]));
+        assert_eq!(with_me(json!([room]), me), json!([accepted, room]));
+        // Already there (as yourself, or by address, any case): kept as is.
+        let mine = json!({"email": "me@example.com", "self": true, "responseStatus": "tentative"});
+        assert_eq!(with_me(json!([mine, b]), me), json!([mine, b]));
+        let typed = json!({"email": "ME@example.com"});
+        assert_eq!(with_me(json!([b, typed]), me), json!([b, typed]));
+        // Nobody else: nobody at all.
+        assert_eq!(with_me(json!([mine]), me), json!([]));
+        assert_eq!(with_me(json!([]), me), json!([]));
+        // Not yours to organize: left alone.
+        assert_eq!(with_me(json!([mine]), None), json!([mine]));
+        assert_eq!(with_me(json!([b]), None), json!([b]));
     }
 
     #[test]

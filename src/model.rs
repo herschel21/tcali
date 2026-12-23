@@ -537,6 +537,10 @@ pub struct EventPayload {
     pub optional: Vec<String>,
     /// A special kind (only when creating: Google can't change it).
     pub kind: Kind,
+    /// Your own address when you organize a new event (it is on your main
+    /// calendar): listed as a guest, accepted, whenever the event has guests
+    /// or a room, as Google's own page does for the organizer.
+    pub me: Option<String>,
     /// Book this room (its address), replacing any rooms on the event;
     /// `Some(None)`: remove the rooms (`None`: leave them alone).
     pub room: Option<Option<String>>,
