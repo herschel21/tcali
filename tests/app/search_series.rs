@@ -307,11 +307,13 @@ fn answering_a_repeating_invitation() {
             cal: "primary".into(),
             id: "s".into(),
             status: "accepted".into(),
+            note: None,
         }]
     );
     enter(&mut app); // details again
     press(&mut app, "x");
-    enter(&mut app);
+    enter(&mut app); // no note
+    enter(&mut app); // this occurrence
     drive(&mut app, &mut fake);
     assert_eq!(fake.responses, [("s_2".into(), "declined".into())]);
     assert_eq!(
@@ -320,6 +322,8 @@ fn answering_a_repeating_invitation() {
     );
     enter(&mut app);
     press(&mut app, "x"); // already declined, but others may not be: asks
+    assert!(matches!(app.modal, Some(Modal::DeclineNote(_))));
+    enter(&mut app);
     assert!(matches!(app.modal, Some(Modal::Scope(_))));
 }
 

@@ -106,17 +106,30 @@ fn main() -> std::io::Result<()> {
     } else if let Some(old) = left_behind {
         app.notice = Some(tcali::auth::left_behind_notice(&old, &app_dir));
     }
+    let notes_dir = app_dir.join("notes");
+    app.notes = tcali::notes::scan(&notes_dir);
     let result = run(
         &mut terminal,
         &mut app,
         &jobs,
         &results,
-        &prefs_path,
-        &cache_path,
-        &settings_path,
+        &Files {
+            prefs: &prefs_path,
+            cache: &cache_path,
+            settings: &settings_path,
+            notes: &notes_dir,
+        },
     );
     ratatui::restore();
     result
+}
+
+/// The files the main loop writes to.
+struct Files<'a> {
+    prefs: &'a std::path::Path,
+    cache: &'a std::path::Path,
+    settings: &'a std::path::Path,
+    notes: &'a std::path::Path,
 }
 
 fn run(
@@ -124,10 +137,10 @@ fn run(
     app: &mut App,
     jobs: &Sender<Job>,
     results: &std::sync::mpsc::Receiver<JobResult>,
-    prefs_path: &std::path::Path,
-    cache_path: &std::path::Path,
-    settings_path: &std::path::Path,
+    files: &Files,
 ) -> std::io::Result<()> {
+    let (prefs_path, cache_path, settings_path, notes_dir) =
+        (files.prefs, files.cache, files.settings, files.notes);
     let env = |k| std::env::var(k).ok();
     let only_256 =
         ui::only_256_colours(env("TERM_PROGRAM").as_deref(), env("COLORTERM").as_deref());
@@ -151,6 +164,49 @@ fn run(
                 Effect::SaveCalendarPrefs(prefs) => {
                     if let Err(e) = save_calendar_prefs(prefs_path, &prefs) {
                         app.set_status(format!("Could not save calendar choices: {e}"), true);
+                    }
+                }
+                Effect::EditNotes {
+                    key,
+                    file_name,
+                    template,
+                } => {
+                    use tcali::notes;
+                    match notes::prepare(notes_dir, &key, &file_name, &template) {
+                        Err(e) => {
+                            app.set_status(format!("Could not create the notes file: {e}"), true)
+                        }
+                        Ok((path, created)) => {
+                            // The editor gets the terminal, then TCALI takes it back.
+                            ratatui::restore();
+                            let edited = notes::edit(&path);
+                            *terminal = ratatui::init();
+                            // Wipe what the editor left. Not terminal.clear(): it
+                            // asks the terminal for its cursor, and an
+                            // unanswered question would end TCALI here.
+                            let _ = ratatui::crossterm::execute!(
+                                std::io::stdout(),
+                                ratatui::crossterm::terminal::Clear(
+                                    ratatui::crossterm::terminal::ClearType::All
+                                )
+                            );
+                            let kept = notes::keep_if_written(&path, created, &template);
+                            app.notes = notes::scan(notes_dir);
+                            let shown = format!(
+                                "{}/notes/{}",
+                                app.app_dir,
+                                path.file_name().unwrap_or_default().to_string_lossy()
+                            );
+                            match edited {
+                                Err(e) => app.set_status(format!("Notes: {e}"), true),
+                                Ok(()) if kept => {
+                                    app.set_status(format!("Notes saved: {shown}"), false)
+                                }
+                                Ok(()) => {
+                                    app.set_status("No notes written, so none were kept.", false)
+                                }
+                            }
+                        }
                     }
                 }
                 Effect::SaveGroup { name, emails } => {

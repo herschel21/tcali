@@ -644,6 +644,59 @@ fn create_update_quick_add_and_delete() {
 }
 
 #[test]
+fn moving_patches_only_the_times() {
+    let mock = Mock::start();
+    seed(&mock);
+    let (mut g, _) = client(&mock, "move");
+    g.list_calendars().unwrap();
+    let ev = g.create_event(&payload("Standup", false)).unwrap();
+    mock.take_log();
+    let at = |t: &str| EventTime {
+        date_time: Some(t.into()),
+        ..Default::default()
+    };
+    let moved = g
+        .move_event(
+            "me@example.com",
+            &ev.id,
+            &at("2026-02-05T09:30:00+00:00"),
+            &at("2026-02-05T10:30:00+00:00"),
+            true,
+        )
+        .unwrap();
+    assert_eq!(
+        moved.start.date_time.as_deref(),
+        Some("2026-02-05T09:30:00+00:00")
+    );
+    assert_eq!(
+        moved.summary.as_deref(),
+        Some("Standup"),
+        "nothing else changes"
+    );
+    let log = mock.take_log();
+    assert_eq!(log.len(), 1, "one request");
+    assert_eq!(log[0].method, "PATCH");
+    assert_eq!(log[0].q("sendUpdates"), Some("all"));
+    assert_eq!(
+        log[0].json(),
+        json!({
+            "start": {"dateTime": "2026-02-05T09:30:00+00:00"},
+            "end": {"dateTime": "2026-02-05T10:30:00+00:00"},
+        })
+    );
+    // Without guests to tell, nobody is emailed.
+    g.move_event(
+        "me@example.com",
+        &ev.id,
+        &at("2026-02-05T09:00:00+00:00"),
+        &at("2026-02-05T10:00:00+00:00"),
+        false,
+    )
+    .unwrap();
+    assert_eq!(mock.take_log()[0].q("sendUpdates"), Some("none"));
+}
+
+#[test]
 fn rsvp_sends_only_your_answer_guarded_by_etag() {
     let mock = Mock::start();
     seed(&mock);
@@ -651,7 +704,9 @@ fn rsvp_sends_only_your_answer_guarded_by_etag() {
     g.list_calendars().unwrap();
     mock.take_log();
 
-    let ev = g.respond("me@example.com", "inv", "declined").unwrap();
+    let ev = g
+        .respond("me@example.com", "inv", "declined", None)
+        .unwrap();
     assert!(ev.declined_by_me());
     let log = mock.take_log();
     let methods: Vec<&str> = log.iter().map(|r| r.method.as_str()).collect();
@@ -662,15 +717,25 @@ fn rsvp_sends_only_your_answer_guarded_by_etag() {
         json!({"attendees": [
             {"email": "boss@example.com", "organizer": true, "responseStatus": "accepted"},
             {"email": "me@example.com", "self": true, "responseStatus": "declined",
-             "optional": true, "comment": "may be late"},
+             "optional": true},
             {"email": "sam@example.com", "responseStatus": "tentative", "additionalGuests": 1},
         ]}),
-        "only attendees, every other field as read"
+        "only attendees, every other field as read (a new answer drops the old note)"
+    );
+    // Declining with a note for the organizer.
+    g.respond("me@example.com", "inv", "declined", Some("Out sick, sorry"))
+        .unwrap();
+    let log = mock.take_log();
+    assert_eq!(
+        log[1].json()["attendees"][1]["comment"],
+        json!("Out sick, sorry")
     );
 
     // Someone changes the event between our read and write: refused.
     mock.st().bump_etag_after_get = true;
-    let err = g.respond("me@example.com", "inv", "accepted").unwrap_err();
+    let err = g
+        .respond("me@example.com", "inv", "accepted", None)
+        .unwrap_err();
     assert_eq!(
         err,
         ApiError::Api("the event changed meanwhile — try again".into())
@@ -680,7 +745,7 @@ fn rsvp_sends_only_your_answer_guarded_by_etag() {
     let solo = g.create_event(&payload("Focus", false)).unwrap();
     mock.take_log();
     let err = g
-        .respond("me@example.com", &solo.id, "accepted")
+        .respond("me@example.com", &solo.id, "accepted", None)
         .unwrap_err();
     assert_eq!(
         err,

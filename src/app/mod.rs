@@ -125,6 +125,25 @@ pub enum Modal {
     Search(SearchState),
     /// The free-time finder (`f`).
     Free(FreeState),
+    /// Move an event to a new time (`m`).
+    Move(MoveState),
+    /// Decline, with a note for the organizer (`x` in details).
+    DeclineNote(NoteState),
+}
+
+/// The move dialog: the event and how far it moves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MoveState {
+    pub row: Row,
+    /// Minutes later (negative: earlier); whole days for an all-day event.
+    pub by: i64,
+}
+
+/// The decline dialog: the invitation and the note typed so far.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteState {
+    pub row: Row,
+    pub input: TextInput,
 }
 
 /// The event details panel (opened with Enter).
@@ -150,6 +169,13 @@ pub enum Effect {
     SaveCalendarPrefs(BTreeMap<String, bool>),
     /// Add (or replace) a group in settings.toml.
     SaveGroup { name: String, emails: Vec<String> },
+    /// Open the meeting's notes in your editor: the file for `key` in the
+    /// notes folder, else a new `file_name` holding `template`.
+    EditNotes {
+        key: String,
+        file_name: String,
+        template: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,6 +252,8 @@ pub struct App {
     pub cal_prefs: BTreeMap<String, bool>,
     /// The app folder, to say where credentials.json goes.
     pub app_dir: String,
+    /// Notes keys ([`crate::notes::key`]) of the meetings that have notes.
+    pub notes: HashSet<String>,
     /// (calendar, month) pairs whose events are in `rows`, and being fetched.
     loaded: HashSet<(String, Month)>,
     loading: HashSet<(String, Month)>,
@@ -290,6 +318,7 @@ impl App {
             rows: Vec::new(),
             people: Default::default(),
             groups: Vec::new(),
+            notes: HashSet::new(),
             history: Default::default(),
             history_asked: None,
             rooms: Default::default(),

@@ -605,12 +605,36 @@ Teams, Webex or other meeting link pasted into its place or description.
         the event first.
 \end{itemize}
 
-\subsection{Answering invitations}
+\subsection{Answering invitations}\label{sec:answer}
 
 In an event's details, \key{a} accepts, \key{m} says maybe and \key{x}
 declines. Only your own answer changes; the organizer sees it as they would
 from Google Calendar. For a repeating event, TCALI asks whether you mean
 this occurrence or all of them.
+
+\key{x} first asks for a note for the organizer, such as \shown{Out sick
+today, sorry}. Type one and press \key{Enter}, or just press \key{Enter} to
+decline without one; \key{Esc} keeps your answer as it was. To change your
+note, press \key{x} again. Guests' notes show under their names in the
+details. A different answer without a note takes your old note off, so a
+\shown{can't make it} never stays on a later yes.
+
+\subsection{Meeting notes}\label{sec:notes}
+
+Press \key{N} on a meeting (in the list or its details) to write notes about
+it. TCALI opens a notes file in your own editor, already filled in with the
+title, the time, who is invited and the call link, with room for notes and
+action items. Save and close the editor to come back to TCALI.
+
+The notes are Markdown files in the \file{notes} folder inside your app
+folder, one per meeting (each occurrence of a repeating meeting has its
+own). They stay on your computer and never go to Google. A \sym{✎} after a
+meeting's title shows it has notes; the details say so too. If you open
+notes and close the editor without writing anything, no file is kept.
+
+TCALI uses the editor in \texttt{\$VISUAL} or \texttt{\$EDITOR}, and
+otherwise the first of \texttt{nano}, \texttt{vim} and \texttt{vi} it
+finds.
 
 \subsection{Reminders}
 
@@ -804,6 +828,24 @@ be changed.
 An edit changes only what you changed in the form. If an event has
 reminders the form can't show (several of them, or email ones), the
 Reminder line says \shown{As set in Google}, and they are kept.
+
+\subsection{Moving an event}\label{sec:move}
+
+To move an event without opening the form, select it and press \key{m}
+(\key{M} in its details). \key{↓} and \key{↑} move it 15 minutes later or
+earlier, \key{→} and \key{←} a day; \key{0} puts it back. The box shows the
+new time, and whether you are free then: \shown{\sym{⚠} Clashes with Lunch
+(12:30 \sym{–} 13:30)}, or a warning if it falls outside your working hours.
+\key{Enter} moves it; \key{Esc} leaves it where it was.
+
+Its length, guests, call and everything else stay the same. Guests get an
+email about the new time. For a repeating event, only the occurrence you
+selected moves; to move them all, edit the series with \key{e}. All-day
+events move a day at a time.
+
+Only the organizer can move a meeting. On someone else's invitation,
+TCALI says so; to tell the organizer you can't come, decline it with a
+note (section~\ref{sec:answer}).
 
 \subsection{Meeting rooms}\label{sec:rooms}
 
@@ -1078,6 +1120,8 @@ cache.json & the saved copy of your events (section~\ref{sec:offline}), the
              past year's guest lists, for picking people by name, and the
              meeting rooms TCALI has seen. \\
 settings.toml & your settings, if you made any. \\
+notes/ & your meeting notes (section~\ref{sec:notes}): one Markdown file per
+         meeting. They never go to Google. \\
 \bottomrule
 \end{tabularx}
 \end{center}
@@ -1132,6 +1176,12 @@ Your terminal's font lacks the characters TCALI draws with, or the terminal
 isn't using UTF-8. Use a modern monospace font (DejaVu Sans Mono, JetBrains
 Mono, Menlo, \ldots) and check that \texttt{locale} shows \texttt{UTF-8}.
 
+\problem{\key{N} says no editor was found}
+TCALI opens notes in the editor named in \texttt{\$VISUAL} or
+\texttt{\$EDITOR}, else \texttt{nano}, \texttt{vim} or \texttt{vi}. Set one,
+for example add \texttt{export EDITOR=nano} to \file{\string~/.zshrc} or
+\file{\string~/.bashrc}, and open a new terminal.
+
 \problem{No reminders appear}
 On Linux TCALI uses \texttt{notify-send}; install it with your system's
 \texttt{libnotify} package (on Debian and Ubuntu: \texttt{libnotify-bin}).
@@ -1179,6 +1229,8 @@ Press \key{?} in TCALI for the same list.
   \key{o} & join the selected event's call \\
   \key{J} & join the call on now or starting within 10 minutes \\
   \key{n} \key{e} \key{d} & new / edit / delete \\
+  \key{m} & move it (section~\ref{sec:move}) \\
+  \key{N} & meeting notes in your editor \\
   \key{D} & duplicate: a new event like the selected one \\
   \key{F} & follow-up: the next time its people are all free \\
   \key{w} & week view (\key{w} again: one day) \\
@@ -1195,12 +1247,21 @@ Press \key{?} in TCALI for the same list.
 \subsection*{Event details}
 \begin{keys}
   \key{o} \enspace \key{y} & join the call / copy its link \\
-  \key{a} \key{m} \key{x} & accept / maybe / decline \\
+  \key{a} \key{m} \key{x} & accept / maybe / decline (with a note) \\
+  \key{M} \enspace \key{N} & move / meeting notes \\
   \key{w} & open in Google Calendar \\
   \key{e} \key{d} & edit / delete \\
   \key{D} & duplicate \\
   \key{F} & follow-up with the same people \\
   \key{j} \key{k} \enspace \key{Esc} & scroll \sym{·} close \\
+\end{keys}
+
+\subsection*{Moving an event}
+\begin{keys}
+  \key{↓} \key{↑} \enspace \key{j} \key{k} & 15 minutes later / earlier (all-day: a day) \\
+  \key{→} \key{←} \enspace \key{l} \key{h} & a day later / earlier \\
+  \key{0} & back where it was \\
+  \key{Enter} \enspace \key{Esc} & move it / leave it \\
 \end{keys}
 
 \subsection*{Event form}

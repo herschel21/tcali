@@ -25,8 +25,8 @@ impl Scope {
 pub enum ScopeAction {
     Edit,
     Delete,
-    /// RSVP: `accepted`, `tentative` or `declined`.
-    Respond(String),
+    /// RSVP: `accepted`, `tentative` or `declined`, and a note.
+    Respond(String, Option<String>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,11 +116,12 @@ impl App {
                 },
                 "Deleting…",
             ),
-            (ScopeAction::Respond(status), _) => self.submit(
+            (ScopeAction::Respond(status, note), _) => self.submit(
                 Job::Respond {
                     cal,
                     id: target,
                     status,
+                    note,
                 },
                 "Sending your answer…",
             ),

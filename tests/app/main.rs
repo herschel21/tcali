@@ -28,6 +28,7 @@ mod follow_up;
 mod form;
 mod main_screen;
 mod meetings;
+mod move_notes;
 mod people_settings_cache;
 mod pick_people;
 mod quick_add;
@@ -455,8 +456,17 @@ impl CalendarBackend for Fake {
         Ok(())
     }
 
-    fn respond(&mut self, cal: &str, id: &str, status: &str) -> Result<Event, ApiError> {
-        self.log.push(format!("respond {id} {status}"));
+    fn respond(
+        &mut self,
+        cal: &str,
+        id: &str,
+        status: &str,
+        note: Option<&str>,
+    ) -> Result<Event, ApiError> {
+        match note {
+            Some(n) => self.log.push(format!("respond {id} {status} note={n}")),
+            None => self.log.push(format!("respond {id} {status}")),
+        }
         self.responses.push((id.to_string(), status.to_string()));
         let ev = self
             .cal_events(cal)
@@ -465,7 +475,32 @@ impl CalendarBackend for Fake {
             .ok_or(ApiError::Api("HTTP 404: Not Found".into()))?;
         for a in ev.attendees.iter_mut().filter(|a| a.is_self) {
             a.response_status = status.to_string();
+            a.comment = note.map(str::to_string);
         }
+        Ok(ev.clone())
+    }
+
+    fn move_event(
+        &mut self,
+        cal: &str,
+        id: &str,
+        start: &EventTime,
+        end: &EventTime,
+        notify: bool,
+    ) -> Result<Event, ApiError> {
+        let when = |t: &EventTime| t.date_time.clone().or(t.date.clone()).unwrap_or_default();
+        self.log.push(format!(
+            "move {id} {}..{} notify={notify}",
+            when(start),
+            when(end)
+        ));
+        let ev = self
+            .cal_events(cal)
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or(ApiError::Api("HTTP 404: Not Found".into()))?;
+        ev.start = start.clone();
+        ev.end = end.clone();
         Ok(ev.clone())
     }
 }

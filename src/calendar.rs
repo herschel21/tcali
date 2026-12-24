@@ -72,8 +72,25 @@ pub trait CalendarBackend {
     /// parsed by Google.
     fn quick_add(&mut self, cal: &str, text: &str) -> Result<Event, ApiError>;
     /// Set your own RSVP (`accepted`, `tentative`, `declined`) on one event
-    /// (one occurrence, for a recurring event).
-    fn respond(&mut self, cal: &str, id: &str, status: &str) -> Result<Event, ApiError>;
+    /// (one occurrence, for a recurring event), with `note` for the
+    /// organizer (none: any earlier note is taken off).
+    fn respond(
+        &mut self,
+        cal: &str,
+        id: &str,
+        status: &str,
+        note: Option<&str>,
+    ) -> Result<Event, ApiError>;
+    /// Give an event (or one occurrence) new start and end times, nothing
+    /// else; `notify`: email the guests about it.
+    fn move_event(
+        &mut self,
+        cal: &str,
+        id: &str,
+        start: &EventTime,
+        end: &EventTime,
+        notify: bool,
+    ) -> Result<Event, ApiError>;
     /// Events in `[from, to)` matching `query` (Google searches titles,
     /// descriptions, locations and guests), in start order.
     fn search(
@@ -322,13 +339,33 @@ fn is_first_occurrence(series_start: &Value, from: &EventTime) -> bool {
 /// sent back exactly as read (fields TCALI does not model, like `optional`
 /// or `comment`, included) with just your `responseStatus` changed. `None`
 /// if you are not a guest.
-pub fn rsvp_body(raw_event: &Value, status: &str) -> Option<Value> {
+pub fn rsvp_body(raw_event: &Value, status: &str, note: Option<&str>) -> Option<Value> {
     let mut attendees = raw_event.get("attendees")?.as_array()?.clone();
     let me = attendees
         .iter_mut()
         .find(|a| a.get("self").and_then(Value::as_bool) == Some(true))?;
+    // A note goes with the answer. A different answer without one drops
+    // the old note: "Out sick" must not stay on a later "yes".
+    let changed = me.get("responseStatus").and_then(Value::as_str) != Some(status);
+    match note.map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => me["comment"] = json!(n.chars().take(MAX_NOTE_CHARS).collect::<String>()),
+        None if changed => {
+            if let Some(o) = me.as_object_mut() {
+                o.remove("comment");
+            }
+        }
+        None => {}
+    }
     me["responseStatus"] = json!(status);
     Some(json!({ "attendees": attendees }))
+}
+
+/// The longest note sent with an answer.
+pub const MAX_NOTE_CHARS: usize = 500;
+
+/// The body that moves an event: its new `start` and `end`, nothing else.
+pub fn move_body(start: &EventTime, end: &EventTime) -> Value {
+    json!({ "start": start, "end": end })
 }
 
 /// IANA name of the system timezone (e.g. `Asia/Kolkata`), if known.
@@ -833,14 +870,39 @@ impl CalendarBackend for GoogleCalendar {
         self.send_event(&|http, tok| quick_add_request(http, &url, tok, text))
     }
 
-    fn respond(&mut self, cal: &str, id: &str, status: &str) -> Result<Event, ApiError> {
+    fn move_event(
+        &mut self,
+        cal: &str,
+        id: &str,
+        start: &EventTime,
+        end: &EventTime,
+        notify: bool,
+    ) -> Result<Event, ApiError> {
+        let url = self.event_url(cal, id);
+        let body = move_body(start, end);
+        let updates = if notify { "all" } else { "none" };
+        self.send_event(&|http, tok| {
+            http.patch(&url)
+                .bearer_auth(tok)
+                .query(&[("sendUpdates", updates)])
+                .json(&body)
+        })
+    }
+
+    fn respond(
+        &mut self,
+        cal: &str,
+        id: &str,
+        status: &str,
+        note: Option<&str>,
+    ) -> Result<Event, ApiError> {
         // Read-modify-write on a fresh copy, guarded by its etag, so other
         // guests' answers are never overwritten with stale ones.
         let url = self.event_url(cal, id);
         let raw = self
             .send(&|http, tok| http.get(&url).bearer_auth(tok))?
             .unwrap_or(Value::Null);
-        let body = rsvp_body(&raw, status)
+        let body = rsvp_body(&raw, status, note)
             .ok_or_else(|| ApiError::Api("you are not a guest of this event".into()))?;
         let etag = raw.get("etag").and_then(Value::as_str).map(str::to_string);
         self.send_event(&|http, tok| {
@@ -1297,9 +1359,11 @@ mod tests {
                 {"email": "sam@example.com", "responseStatus": "tentative", "additionalGuests": 1},
             ]
         });
-        let b = rsvp_body(&ev, "declined").unwrap();
+        let b = rsvp_body(&ev, "declined", None).unwrap();
         let mut want = ev["attendees"].clone();
         want[1]["responseStatus"] = json!("declined");
+        // A new answer without a note drops the old one.
+        want[1].as_object_mut().unwrap().remove("comment");
         assert_eq!(
             b,
             json!({ "attendees": want }),
@@ -1308,10 +1372,80 @@ mod tests {
         assert_eq!(
             rsvp_body(
                 &json!({"attendees": [{"email": "x@example.com"}]}),
-                "accepted"
+                "accepted",
+                None
             ),
             None
         );
-        assert_eq!(rsvp_body(&json!({"id": "solo"}), "accepted"), None);
+        assert_eq!(rsvp_body(&json!({"id": "solo"}), "accepted", None), None);
+    }
+
+    #[test]
+    fn a_note_goes_with_the_answer() {
+        let ev = |status: &str, comment: Option<&str>| {
+            let mut me = json!({"email": "me@example.com", "self": true, "responseStatus": status});
+            if let Some(c) = comment {
+                me["comment"] = json!(c);
+            }
+            json!({"attendees": [me]})
+        };
+        let me = |b: Value| b["attendees"][0].clone();
+        // Declined with a note (trimmed, at most MAX_NOTE_CHARS).
+        let b = rsvp_body(
+            &ev("needsAction", None),
+            "declined",
+            Some("  Out sick, sorry \n"),
+        )
+        .unwrap();
+        assert_eq!(me(b)["comment"], json!("Out sick, sorry"));
+        let long = "x".repeat(MAX_NOTE_CHARS + 50);
+        let b = rsvp_body(&ev("needsAction", None), "declined", Some(&long)).unwrap();
+        assert_eq!(me(b)["comment"].as_str().unwrap().len(), MAX_NOTE_CHARS);
+        // A blank note is no note.
+        let b = rsvp_body(&ev("needsAction", None), "declined", Some("   ")).unwrap();
+        assert_eq!(me(b).get("comment"), None);
+        // Changing your mind drops the old note…
+        let b = rsvp_body(&ev("declined", Some("Out sick")), "accepted", None).unwrap();
+        assert_eq!(me(b).get("comment"), None);
+        // …the same answer again keeps it…
+        let b = rsvp_body(&ev("declined", Some("Out sick")), "declined", None).unwrap();
+        assert_eq!(me(b)["comment"], json!("Out sick"));
+        // …and a new note replaces it.
+        let b = rsvp_body(
+            &ev("declined", Some("Out sick")),
+            "declined",
+            Some("On leave"),
+        )
+        .unwrap();
+        assert_eq!(me(b)["comment"], json!("On leave"));
+    }
+
+    #[test]
+    fn moving_sends_only_the_times() {
+        let start = EventTime {
+            date_time: Some("2026-02-03T11:30:00+05:30".into()),
+            time_zone: Some("Asia/Kolkata".into()),
+            ..Default::default()
+        };
+        let end = EventTime {
+            date_time: Some("2026-02-03T12:30:00+05:30".into()),
+            time_zone: Some("Asia/Kolkata".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            move_body(&start, &end),
+            json!({
+                "start": {"dateTime": "2026-02-03T11:30:00+05:30", "timeZone": "Asia/Kolkata"},
+                "end": {"dateTime": "2026-02-03T12:30:00+05:30", "timeZone": "Asia/Kolkata"},
+            })
+        );
+        let day = |d: &str| EventTime {
+            date: Some(d.into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            move_body(&day("2026-02-04"), &day("2026-02-05")),
+            json!({"start": {"date": "2026-02-04"}, "end": {"date": "2026-02-05"}})
+        );
     }
 }

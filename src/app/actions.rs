@@ -121,32 +121,235 @@ impl App {
 
     /// RSVP from the details panel: `accepted`, `tentative`, `declined`.
     pub(super) fn respond(&mut self, row: &Row, status: &str) {
+        if let Some(msg) = self.cannot_answer(row, status) {
+            return self.set_status(msg, false);
+        }
+        self.send_answer(row, status, None);
+    }
+
+    /// `x` in details: ask for a note for the organizer, then decline.
+    pub(super) fn decline_with_note(&mut self, row: &Row) {
+        if let Some(msg) = self.cannot_answer(row, "declined") {
+            return self.set_status(msg, false);
+        }
+        self.modal = Some(Modal::DeclineNote(NoteState {
+            row: row.clone(),
+            input: TextInput::new(""),
+        }));
+    }
+
+    pub(super) fn decline_note_key(&mut self, key: KeyEvent) {
+        let Some(Modal::DeclineNote(st)) = &mut self.modal else {
+            return;
+        };
+        match key.code {
+            KeyCode::Esc => {
+                let row = st.row.clone();
+                self.modal = Some(Modal::Details(DetailsState { row, scroll: 0 }));
+                self.set_status("Not declined.", false);
+            }
+            KeyCode::Enter => {
+                let row = st.row.clone();
+                let note = Some(st.input.value.trim().to_string()).filter(|n| !n.is_empty());
+                self.modal = Some(Modal::Details(DetailsState {
+                    row: row.clone(),
+                    scroll: 0,
+                }));
+                self.send_answer(&row, "declined", note);
+            }
+            _ => {
+                if st.input.value.chars().count() < crate::calendar::MAX_NOTE_CHARS
+                    || !matches!(key.code, KeyCode::Char(_))
+                {
+                    st.input.handle(key);
+                }
+            }
+        }
+    }
+
+    /// Why this invitation can't be answered that way, if it can't.
+    fn cannot_answer(&self, row: &Row, status: &str) -> Option<String> {
         let ev = &row.event;
-        let msg = if row.calendar != self.primary_id() {
+        if row.calendar != self.primary_id() {
             Some("Answer invitations from your own calendar's copy of the event.".to_string())
         } else if ev.my_response().is_none() {
             Some("Not an invitation — there is nothing to answer.".into())
         } else if ev.organized_by_me() {
             Some("You organize this event — there is nothing to answer.".into())
-        } else if ev.my_response() == Some(status) && !ev.is_recurring() {
+        } else if ev.my_response() == Some(status) && !ev.is_recurring() && status != "declined" {
+            // Declining again is how you change your note.
             Some(format!("Already {}.", response_word(status).to_lowercase()))
         } else {
             None
-        };
-        if let Some(msg) = msg {
-            return self.set_status(msg, false);
         }
-        if ev.is_recurring() {
-            return self.ask_scope(ScopeAction::Respond(status.into()), row.clone());
+    }
+
+    fn send_answer(&mut self, row: &Row, status: &str, note: Option<String>) {
+        if row.event.is_recurring() {
+            return self.ask_scope(ScopeAction::Respond(status.into(), note), row.clone());
         }
         self.submit(
             Job::Respond {
                 cal: row.calendar.clone(),
                 id: row.id.clone(),
                 status: status.into(),
+                note,
             },
             "Sending your answer…",
         );
+    }
+
+    /// `m`: move the selected event (or the one in details) with the
+    /// arrow keys. Only its organizer can move a meeting.
+    pub fn move_event(&mut self) {
+        let row = match &self.modal {
+            Some(Modal::Details(d)) => Some(d.row.clone()),
+            _ => self.writable_selection(),
+        };
+        let Some(row) = row else {
+            return;
+        };
+        if let Some(c) = self.calendar(&row.calendar)
+            && !c.writable()
+        {
+            let msg = format!("{} is read-only — you can't change its events.", c.name());
+            return self.set_status(msg, false);
+        }
+        if row.event.invited_by_someone_else() {
+            let who = row.event.organizer_name().unwrap_or("the organizer");
+            let msg = format!(
+                "Only {who} can move this meeting. To say you can't come, decline it with a note (x in details)."
+            );
+            return self.set_status(msg, false);
+        }
+        if !row.is_all_day() && row.start.is_none() {
+            return self.set_status("This event has no time to move.", false);
+        }
+        self.modal = Some(Modal::Move(MoveState { row, by: 0 }));
+    }
+
+    /// Where the move dialog would put the event: new local start and end
+    /// (timed), or new first and last day (all-day, in `day_span`).
+    pub fn moved_times(st: &MoveState) -> Option<(NaiveDateTime, NaiveDateTime)> {
+        let by = Duration::minutes(st.by);
+        let (s, e) = (st.row.start?.naive_local(), st.row.end?.naive_local());
+        Some((s + by, e + by))
+    }
+
+    /// The days an all-day event would cover after the move.
+    pub fn moved_days(st: &MoveState) -> (NaiveDate, NaiveDate) {
+        let by = Duration::days(st.by / (24 * 60));
+        (st.row.day + by, st.row.last_day + by)
+    }
+
+    pub(super) fn move_key(&mut self, key: KeyEvent) {
+        let Some(Modal::Move(st)) = &mut self.modal else {
+            return;
+        };
+        let day = 24 * 60;
+        let step = if st.row.is_all_day() { day } else { 15 };
+        match key.code {
+            KeyCode::Char('j') | KeyCode::Down => st.by += step,
+            KeyCode::Char('k') | KeyCode::Up => st.by -= step,
+            KeyCode::Char('l') | KeyCode::Right | KeyCode::Char(']') => st.by += day,
+            KeyCode::Char('h') | KeyCode::Left | KeyCode::Char('[') => st.by -= day,
+            KeyCode::Char('0') => st.by = 0,
+            KeyCode::Esc | KeyCode::Char('q') => {
+                self.modal = None;
+                self.set_status("Not moved.", false);
+            }
+            KeyCode::Enter => {
+                let st = st.clone();
+                self.modal = None;
+                self.save_move(&st);
+            }
+            _ => {}
+        }
+    }
+
+    fn save_move(&mut self, st: &MoveState) {
+        if st.by == 0 {
+            return self.set_status("Not moved: it is still at the same time.", false);
+        }
+        let ev = &st.row.event;
+        let (start, end) = if st.row.is_all_day() {
+            let (first, last) = Self::moved_days(st);
+            let date = |d: NaiveDate| EventTime {
+                date: Some(d.format("%Y-%m-%d").to_string()),
+                ..Default::default()
+            };
+            // Google's all-day end is the day after the last.
+            (date(first), date(last + Duration::days(1)))
+        } else {
+            let Some((s, e)) = Self::moved_times(st) else {
+                return;
+            };
+            let at = |t: NaiveDateTime, tz: &Option<String>| -> Option<EventTime> {
+                Some(EventTime {
+                    date_time: Some(Local.from_local_datetime(&t).earliest()?.to_rfc3339()),
+                    time_zone: tz.clone(),
+                    ..Default::default()
+                })
+            };
+            match (at(s, &ev.start.time_zone), at(e, &ev.end.time_zone)) {
+                (Some(s), Some(e)) => (s, e),
+                _ => {
+                    return self.set_status("That time doesn't exist here (a clock change).", true);
+                }
+            }
+        };
+        let notify = !ev.guest_emails().is_empty();
+        self.submit(
+            Job::Move {
+                cal: st.row.calendar.clone(),
+                id: st.row.id.clone(),
+                start,
+                end,
+                notify,
+            },
+            "Moving…",
+        );
+    }
+
+    /// `N`: open the meeting's notes in your editor.
+    pub fn open_notes(&mut self) {
+        let row = match &self.modal {
+            Some(Modal::Details(d)) => Some(d.row.clone()),
+            _ => self.selected_row().cloned(),
+        };
+        let Some(r) = row else {
+            return self.set_status(NO_EVENT_SELECTED, false);
+        };
+        let ev = &r.event;
+        let key = crate::notes::key(&r.id);
+        let when = format!(
+            "{}, {}",
+            r.day.format("%a %d %b %Y"),
+            if r.is_all_day() {
+                "all day".to_string()
+            } else {
+                r.time_display.clone()
+            }
+        );
+        let people: Vec<String> = ev
+            .attendees
+            .iter()
+            .filter(|a| !a.resource && !a.is_self)
+            .map(|a| a.name().to_string())
+            .collect();
+        let call = links::meeting_link(ev).map(|m| m.url);
+        let template = crate::notes::template(&r.summary, &when, &people, call.as_deref());
+        let file_name = crate::notes::file_name(r.day, &r.summary, &key);
+        self.effects.push(Effect::EditNotes {
+            key,
+            file_name,
+            template,
+        });
+    }
+
+    /// Does this event have notes?
+    pub fn has_notes(&self, r: &Row) -> bool {
+        !self.notes.is_empty() && self.notes.contains(&crate::notes::key(&r.id))
     }
 
     /// Open the details panel for the selected event.
@@ -364,7 +567,9 @@ impl App {
         match key.code {
             KeyCode::Char('a') => self.respond(&row, "accepted"),
             KeyCode::Char('m') => self.respond(&row, "tentative"),
-            KeyCode::Char('x') => self.respond(&row, "declined"),
+            KeyCode::Char('x') => self.decline_with_note(&row),
+            KeyCode::Char('M') => self.move_event(),
+            KeyCode::Char('N') => self.open_notes(),
             KeyCode::Esc | KeyCode::Enter | KeyCode::Backspace | KeyCode::Char('q') => {
                 self.modal = None
             }

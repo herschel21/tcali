@@ -336,6 +336,9 @@ pub struct Attendee {
     /// An optional guest.
     #[serde(default)]
     pub optional: bool,
+    /// The note this guest added to their answer ("Out sick, sorry").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 impl Attendee {
@@ -473,6 +476,19 @@ impl Event {
     /// You organize this event (or it has no guests: it is just yours).
     pub fn organized_by_me(&self) -> bool {
         self.attendees.iter().any(|a| a.is_self && a.organizer)
+    }
+
+    /// The organizer's name (or email), when they are on the guest list.
+    pub fn organizer_name(&self) -> Option<&str> {
+        self.attendees
+            .iter()
+            .find(|a| a.organizer)
+            .map(|a| a.name())
+    }
+
+    /// Someone else's invitation to you: only its organizer can move it.
+    pub fn invited_by_someone_else(&self) -> bool {
+        self.my_response().is_some() && !self.organized_by_me()
     }
 
     /// Last local day the event covers (inclusive). All-day end dates are

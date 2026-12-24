@@ -15,7 +15,7 @@
 //! └ [ ] day · h/l week · t today · n new · … (key hints) ────────────────┘
 //! ```
 
-use chrono::{Datelike, Duration, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate, Timelike};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
@@ -25,7 +25,8 @@ use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
 
 use crate::app::{
     App, ConfirmState, DetailsState, FREE_DAYS, Focus, FormField, FormState, FreeState, Modal,
-    PeopleInput, Phase, RoomFree, Scope, ScopeAction, ScopeState, SearchState, TextInput,
+    MoveState, NoteState, PeopleInput, Phase, RoomFree, Scope, ScopeAction, ScopeState,
+    SearchState, TextInput,
 };
 use crate::auth::AuthState;
 use crate::links;
@@ -140,6 +141,8 @@ pub enum ListLine {
         answer: Option<&'static str>,
         /// `in 25 min` (starting within 12 hours) or `ends in 10 min`.
         when: Option<String>,
+        /// You have notes on it (`✎`).
+        notes: bool,
     },
     /// The current-time marker (today only), e.g. `now 10:42`.
     Now(String),
@@ -162,6 +165,7 @@ fn list_row(app: &App, r: &crate::app::Row, d: NaiveDate, selected: bool) -> Lis
         people: r.event.guest_emails().len(),
         answer: row_answer(&r.event),
         when: row_when(r, app.now),
+        notes: app.has_notes(r),
     }
 }
 
@@ -354,6 +358,20 @@ pub fn google_status_text(state: AuthState, app_dir: &str) -> String {
 pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     match (&app.modal, app.focus) {
         (Some(Modal::QuickAdd(_)), _) => vec![("Enter", "add"), ("Esc", "cancel")],
+        (Some(Modal::DeclineNote(_)), _) => vec![("Enter", "decline"), ("Esc", "cancel")],
+        (Some(Modal::Move(m)), _) if m.row.is_all_day() => vec![
+            ("←/→", "a day"),
+            ("0", "back"),
+            ("Enter", "move it"),
+            ("Esc", "cancel"),
+        ],
+        (Some(Modal::Move(_)), _) => vec![
+            ("↑/↓", "15 min"),
+            ("←/→", "a day"),
+            ("0", "back"),
+            ("Enter", "move it"),
+            ("Esc", "cancel"),
+        ],
         (Some(Modal::Search(_)), _) => vec![
             ("Enter", "search / open"),
             ("↑/↓", "choose"),
@@ -476,6 +494,7 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
                 ("m", "maybe"),
                 ("x", "decline"),
                 ("y", "copy link"),
+                ("N", "notes"),
                 ("w", "open in Google Calendar"),
                 ("e", "edit"),
                 ("d", "delete"),
@@ -488,6 +507,8 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
         (Some(Modal::Details(_)), _) => vec![
             ("o", "join call"),
             ("y", "copy link"),
+            ("M", "move"),
+            ("N", "notes"),
             ("w", "open in Google Calendar"),
             ("e", "edit"),
             ("d", "delete"),
@@ -525,6 +546,8 @@ pub fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("d", "delete"),
             ("Enter", "details"),
             ("o", "join"),
+            ("m", "move"),
+            ("N", "notes"),
             ("J", "join next"),
             ("[ ]", "day"),
             ("h/l", "week"),
@@ -632,6 +655,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
         Some(Modal::Scope(sc)) => draw_scope(frame, sc, area),
         Some(Modal::Search(se)) => draw_search(frame, se, app, area),
         Some(Modal::Free(st)) => draw_free(frame, st, app, area),
+        Some(Modal::Move(st)) => draw_move(frame, st, app, area),
+        Some(Modal::DeclineNote(st)) => draw_decline_note(frame, st, area),
         None => {}
     }
     scrub(frame.buffer_mut());
@@ -901,6 +926,7 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                 people,
                 answer,
                 when,
+                notes,
             } => {
                 let marker = if phase == Phase::Ongoing && !declined {
                     "● "
@@ -929,6 +955,13 @@ fn draw_event_list(frame: &mut Frame, app: &App, area: Rect) {
                         kind.to_string()
                     } else {
                         format!("{kind} {tag}")
+                    };
+                }
+                if notes {
+                    tag = if tag.is_empty() {
+                        "✎".into()
+                    } else {
+                        format!("{tag} ✎")
                     };
                 }
                 let warn = if clash && !declined { "⚠ " } else { "" };
@@ -2287,7 +2320,7 @@ fn draw_scope(frame: &mut Frame, sc: &ScopeState, area: Rect) {
     let (title, border) = match &sc.action {
         ScopeAction::Edit => (" Edit repeating event ", PRIMARY),
         ScopeAction::Delete => (" Delete repeating event ", ERROR),
-        ScopeAction::Respond(_) => (" Answer repeating event ", ACCENT),
+        ScopeAction::Respond(..) => (" Answer repeating event ", ACCENT),
     };
     let height = sc.choices.len() as u16 + if deleting { 9 } else { 7 };
     let rect = centered(area, 54, height);
@@ -2604,7 +2637,7 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
         let mut spans = vec![label("You"), Span::styled(text, bold().fg(color))];
         if !ev.organized_by_me() && d.row.calendar == app.primary_id() {
             spans.push(Span::styled(
-                "   a accept · m maybe · x decline",
+                "   a accept · m maybe · x decline (with a note)",
                 Style::new().fg(DIM),
             ));
         }
@@ -2646,6 +2679,17 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
                 ));
             }
             lines.push(Line::from(spans));
+            if let Some(c) = a.comment.as_deref().map(links::printable)
+                && !c.trim().is_empty()
+            {
+                lines.push(Line::from(vec![
+                    label(""),
+                    Span::styled(
+                        format!("  \"{}\"", c.trim()),
+                        Style::new().fg(DIM).add_modifier(Modifier::ITALIC),
+                    ),
+                ]));
+            }
         }
         if guests.len() > SHOWN {
             lines.push(Line::from(vec![
@@ -2666,6 +2710,13 @@ pub fn details_lines(d: &DetailsState, app: &App) -> Vec<Line<'static>> {
             "No meeting link or location.",
             Style::new().fg(DIM),
         ));
+    }
+    if app.has_notes(&d.row) {
+        lines.push(Line::from(vec![
+            label("Notes"),
+            Span::styled("✎ your notes", Style::new().fg(ACCENT)),
+            Span::styled("   N opens them", Style::new().fg(DIM)),
+        ]));
     }
     if let Some(desc) = ev
         .description
@@ -2724,6 +2775,8 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("o", "join the selected event's call"),
             ("J", "join the call on now or starting within 10 min"),
             ("n / e / d", "new / edit / delete"),
+            ("m", "move: ↑/↓ 15 minutes, ←/→ a day, Enter saves"),
+            ("N", "notes: the meeting's notes in your editor (✎)"),
             ("D", "duplicate: a new event like the selected one"),
             ("F", "follow-up: the next time its people are all free"),
             ("a", "quick add: \"Lunch with Sam tomorrow 1pm\""),
@@ -2740,6 +2793,8 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("o / y", "join the call / copy its link"),
             ("a / m / x", "accept / maybe / decline an invitation"),
+            ("x", "decline asks for a note for the organizer"),
+            ("M / N", "move / notes"),
             ("w", "open the event in Google Calendar"),
             ("e / d", "edit / delete"),
             ("D", "duplicate: a new event like this one"),
@@ -2793,6 +2848,149 @@ fn draw_help(frame: &mut Frame, scroll: u16, area: Rect) {
     frame.render_widget(block, rect);
     let max = (lines.len() as u16).saturating_sub(inner.height);
     frame.render_widget(Paragraph::new(lines).scroll((scroll.min(max), 0)), inner);
+}
+
+/// How far the move dialog moves it: "1 day and 30 min later".
+pub fn move_offset_text(by: i64) -> String {
+    if by == 0 {
+        return "same time".into();
+    }
+    let (days, mins) = (by.abs() / (24 * 60), by.abs() % (24 * 60));
+    let mut parts = Vec::new();
+    if days > 0 {
+        parts.push(format!("{days} day{}", if days == 1 { "" } else { "s" }));
+    }
+    if mins > 0 {
+        parts.push(match (mins / 60, mins % 60) {
+            (0, m) => format!("{m} min"),
+            (h, 0) => format!("{h} h"),
+            (h, m) => format!("{h} h {m} min"),
+        });
+    }
+    let way = if by > 0 { "later" } else { "earlier" };
+    format!("{} {way}", parts.join(" and "))
+}
+
+fn draw_move(frame: &mut Frame, st: &MoveState, app: &App, area: Rect) {
+    let rect = centered(area, area.width.saturating_sub(4).min(72), 13);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(PRIMARY).title(Line::styled(" Move ", bold().fg(ACCENT)));
+    let inner = block.inner(rect).inner(ratatui::layout::Margin::new(1, 0));
+    frame.render_widget(block, rect);
+    let width = inner.width as usize;
+    let label = |s: &str| Span::styled(format!("{s:<6}"), Style::new().fg(DIM));
+    let day = |d: NaiveDate| d.format("%a %d %b").to_string();
+    let row = &st.row;
+    let mut lines = vec![
+        Line::raw(""),
+        Line::styled(ellipsize(&row.summary, width), bold()),
+        Line::from(vec![
+            label("From"),
+            Span::raw(format!("{}   {}", day(row.day), row.time_display)),
+        ]),
+    ];
+    let mut notes: Vec<Line> = Vec::new();
+    if row.is_all_day() {
+        let (first, last) = App::moved_days(st);
+        let to = if first == last {
+            day(first)
+        } else {
+            format!("{} – {}", day(first), day(last))
+        };
+        lines.push(Line::from(vec![
+            label("To"),
+            Span::styled(format!("{to}   all day"), bold().fg(ACCENT)),
+        ]));
+    } else if let Some((s, e)) = App::moved_times(st) {
+        lines.push(Line::from(vec![
+            label("To"),
+            Span::styled(
+                format!(
+                    "{}   {} – {}",
+                    day(s.date()),
+                    s.format("%H:%M"),
+                    e.format("%H:%M")
+                ),
+                bold().fg(ACCENT),
+            ),
+        ]));
+        if st.by != 0 {
+            let clashes = app.clashes(s, e, Some(&row.id));
+            match clashes.first() {
+                Some(c) => {
+                    let more = match clashes.len() {
+                        1 => String::new(),
+                        n => format!(" and {} more", n - 1),
+                    };
+                    notes.push(Line::styled(
+                        ellipsize(
+                            &format!("⚠ Clashes with {} ({}){more}", c.summary, c.time_display),
+                            width,
+                        ),
+                        Style::new().fg(WARNING),
+                    ));
+                }
+                None => notes.push(Line::styled("✓ You're free then", Style::new().fg(SUCCESS))),
+            }
+            let (from, to) = app.work_hours;
+            let day_end =
+                s.date().and_hms_opt(0, 0, 0).expect("midnight") + Duration::hours(to as i64);
+            if s.hour() < from || e > day_end {
+                notes.push(Line::styled(
+                    format!("⚠ Outside your working hours ({from:02}:00–{to:02}:00)"),
+                    Style::new().fg(WARNING),
+                ));
+            }
+        }
+    }
+    lines.push(Line::styled(
+        format!("      {}", move_offset_text(st.by)),
+        Style::new().fg(DIM),
+    ));
+    lines.push(Line::raw(""));
+    lines.extend(notes);
+    if row.event.is_recurring() {
+        lines.push(Line::styled(
+            "Only this occurrence moves.",
+            Style::new().fg(DIM),
+        ));
+    }
+    if !row.event.guest_emails().is_empty() {
+        lines.push(Line::styled(
+            "Guests get an email about the new time.",
+            Style::new().fg(DIM),
+        ));
+    }
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn draw_decline_note(frame: &mut Frame, st: &NoteState, area: Rect) {
+    let rect = centered(area, area.width.saturating_sub(4).min(72), 9);
+    frame.render_widget(Clear, rect);
+    let block = modal_block(ERROR).title(Line::styled(" Decline ", bold().fg(ERROR)));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let rows = Layout::vertical([Constraint::Length(1); 5]).split(inner);
+    frame.render_widget(
+        Paragraph::new(ellipsize(&st.row.summary, inner.width as usize)).style(bold()),
+        rows[0],
+    );
+    let who = st.row.event.organizer_name().unwrap_or("the organizer");
+    frame.render_widget(
+        Paragraph::new(ellipsize(
+            &format!("A note for {who} (optional):"),
+            inner.width as usize,
+        ))
+        .style(Style::new().fg(DIM)),
+        rows[2],
+    );
+    if let Some(pos) = draw_input(frame, &st.input, "Out sick today, sorry", true, rows[3]) {
+        frame.set_cursor_position(pos);
+    }
+    frame.render_widget(
+        Paragraph::new("Enter declines · Esc keeps your answer").style(Style::new().fg(FAINT)),
+        rows[4],
+    );
 }
 
 fn draw_quick_add(frame: &mut Frame, input: &TextInput, area: Rect) {

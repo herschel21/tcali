@@ -171,6 +171,26 @@ and delete them afterwards.
       don't count)
 - [ ] New-event form: "Reminder … Colour ● ‹ … ›" fits on one line
 
+### Move, decline with a note, meeting notes
+- [ ] `m` on your test event with a guest (B) → `↓↓` → box says 30 min
+      later, "You're free then" → Enter → web UI: new time, same length,
+      guests and Meet link; B got an update email
+- [ ] `m` → `→` → Enter → the event is on the next day and selected there
+- [ ] `m` over another event → "⚠ Clashes with …"; before 09:00 → outside
+      working hours warning; Esc → nothing changes in the web UI
+- [ ] `m` on one occurrence of a repeating test event → only that one moves
+- [ ] `m` on an all-day test event → moves by days
+- [ ] `m` on someone else's invitation → refused ("Only … can move this")
+- [ ] Decline a test invitation with `x`, note "Testing a note" → web UI
+      (as the organizer): declined, with the note; details in TCALI show it
+- [ ] `a` on it afterwards → accepted, note gone; `x` + Enter (no note) →
+      declined without a note
+- [ ] `N` on an event → editor opens with title, time, guests, call → write
+      a line, save → back in TCALI, "Notes saved: …/notes/….md", ✎ on the
+      row and "✎ your notes" in details; nothing changed in the web UI
+- [ ] `N` → close the editor without writing → no file kept, no ✎
+- [ ] With `EDITOR` unset and no nano/vim/vi: a clear "no editor found"
+
 ### Safety
 - [ ] No duplicate events after create → edit → refresh cycles
 - [ ] Existing personal events unchanged (spot-check a few in the web UI)

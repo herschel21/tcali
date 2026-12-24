@@ -104,6 +104,8 @@ src/
 ├── system.rs       # open_url (http/https only), copy_to_clipboard, notify:
 │                   #   Linux xdg-open/wl-copy|xclip|xsel/notify-send,
 │                   #   macOS open/pbcopy/osascript
+├── notes.rs        # meeting notes: key, file_name, scan/find, prepare,
+│                   #   template, editor, edit (see "Meeting notes")
 ├── auth.rs         # Paths, Token (google-auth token.json format), auth_state,
 │                   #   get_access_token (refresh / browser flow), save 0600,
 │                   #   calendars.json (shown/hidden choices)
@@ -405,6 +407,35 @@ docs/google-calendar-manual-test.md   # USER-run live checklist
   each frame then goes through `ui::to_256_colours`, which swaps every
   `Color::Rgb` for the nearest xterm-256 index (`nearest_256`: the 6×6×6
   cube or the grey ramp).
+- **Move** (`m` list / `M` details → `Modal::Move(MoveState { row, by })`,
+  `app/actions.rs`): `by` minutes (all-day: whole days); `moved_times` /
+  `moved_days`; the box (`ui::draw_move`) shows clashes (`App::clashes`,
+  except itself) and working hours. Enter → `Job::Move` →
+  `CalendarBackend::move_event` = PATCH `{start, end}` only
+  (`calendar::move_body`; times keep their `timeZone`), `sendUpdates=all`
+  when it has guests. An instance id moves that occurrence only. Refused
+  on read-only calendars and on invitations you don't organize
+  (`Event::invited_by_someone_else`). Result → `open_saved` on the new day.
+- **Decline with a note** (`x` in details → `Modal::DeclineNote(NoteState)`
+  → `send_answer` → `Job::Respond { note }`, also through
+  `ScopeAction::Respond(status, note)` for series). `rsvp_body(raw, status,
+  note)` sets your attendee's `comment` (trimmed, ≤ `MAX_NOTE_CHARS` 500);
+  without a note, a *different* answer drops the old comment, the same
+  answer keeps it. Declining again is allowed (to change the note).
+  `Attendee.comment` is shown under each guest in details.
+- **Meeting notes** (`N` → `App::open_notes` → `Effect::EditNotes { key,
+  file_name, template }`; `src/notes.rs`). Files in `<app dir>/notes/`
+  (0700), named `YYYY-MM-DD-<slug>-<key>.md`: slug = letters/digits/dashes
+  of the title (≤ 40), `key` = first 10 hex of sha256(event id), so each
+  occurrence has its own and a renamed meeting finds its file
+  (`notes::find`). New files via `auth::write_private` (0600); the template
+  goes through `links::printable`. `main.rs` hands the terminal over
+  (`ratatui::restore` → `notes::edit` → `ratatui::init` + a plain clear:
+  never `terminal.clear()`, which queries the cursor and errors if the
+  terminal doesn't answer), removes a new file left unchanged
+  (`keep_if_written`), and rescans into `App.notes` (keys; `✎` on rows,
+  a Notes line in details). Editor: `$VISUAL`, `$EDITOR` (split on
+  spaces, no shell), else nano/vim/vi on PATH. Never sent to Google.
 - **Main screen extras** (`ui.rs`). List rows (`ListLine::Row`) also
   carry `place` (`row_place`: the room's name, else the location up to its
   first comma, never a link), `people` (`guest_emails().len()`), `answer`

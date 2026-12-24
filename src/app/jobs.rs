@@ -66,11 +66,21 @@ pub enum Job {
         from: NaiveDate,
         to: NaiveDate,
     },
-    /// Your RSVP: `accepted`, `tentative` or `declined`.
+    /// Your RSVP: `accepted`, `tentative` or `declined`, with a note for
+    /// the organizer.
     Respond {
         cal: String,
         id: String,
         status: String,
+        note: Option<String>,
+    },
+    /// New times for one event or occurrence (`m`).
+    Move {
+        cal: String,
+        id: String,
+        start: EventTime,
+        end: EventTime,
+        notify: bool,
     },
 }
 
@@ -121,6 +131,11 @@ pub enum JobResult {
     Responded {
         cal: String,
         status: String,
+        note: Option<String>,
+        result: Result<Event, ApiError>,
+    },
+    Moved {
+        cal: String,
         result: Result<Event, ApiError>,
     },
     /// Events with their guests (see [`Job::LoadPeople`]).
@@ -241,13 +256,29 @@ pub fn execute(backend: &mut dyn CalendarBackend, job: Job) -> JobResult {
             let result = backend.quick_add(&cal, &text);
             JobResult::QuickAdded { cal, result }
         }
-        Job::Respond { cal, id, status } => {
-            let result = backend.respond(&cal, &id, &status);
+        Job::Respond {
+            cal,
+            id,
+            status,
+            note,
+        } => {
+            let result = backend.respond(&cal, &id, &status, note.as_deref());
             JobResult::Responded {
                 cal,
                 status,
+                note,
                 result,
             }
+        }
+        Job::Move {
+            cal,
+            id,
+            start,
+            end,
+            notify,
+        } => {
+            let result = backend.move_event(&cal, &id, &start, &end, notify);
+            JobResult::Moved { cal, result }
         }
     }
 }

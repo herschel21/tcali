@@ -18,6 +18,7 @@ pub mod cache;
 pub mod calendar;
 pub mod links;
 pub mod model;
+pub mod notes;
 pub mod people;
 pub mod rooms;
 pub mod settings;

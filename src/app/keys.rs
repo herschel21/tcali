@@ -23,6 +23,8 @@ impl App {
             Some(Modal::Scope(_)) => return self.scope_key(key),
             Some(Modal::Search(_)) => return self.search_key(key),
             Some(Modal::Free(_)) => return self.free_key(key),
+            Some(Modal::Move(_)) => return self.move_key(key),
+            Some(Modal::DeclineNote(_)) => return self.decline_note_key(key),
             None => {}
         }
         let handled = match self.focus {
@@ -123,6 +125,8 @@ impl App {
             KeyCode::Char('d') => self.delete_event(),
             KeyCode::Char('D') => self.duplicate_event(),
             KeyCode::Char('F') => self.follow_up(),
+            KeyCode::Char('m') | KeyCode::Char('M') => self.move_event(),
+            KeyCode::Char('N') => self.open_notes(),
             KeyCode::Char('r') => self.refresh(),
             KeyCode::Char('?') => self.modal = Some(Modal::Help(0)),
             KeyCode::Char('q') => self.quit = true,

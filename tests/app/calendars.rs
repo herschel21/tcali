@@ -249,10 +249,12 @@ fn rsvp_from_the_details_panel() {
     app.handle_key(key(KeyCode::Enter));
     let screen = render(&app, 100, 30);
     assert!(
-        screen.contains("not answered yet   a accept · m maybe · x decline"),
+        screen.contains("not answered yet   a accept · m maybe · x decline (with a note)"),
         "{screen}"
     );
     press(&mut app, "x");
+    assert!(render(&app, 100, 30).contains("A note for boss@example.com (optional):"));
+    enter(&mut app); // no note
     assert_eq!(app.status, "Sending your answer…");
     drive(&mut app, &mut fake);
     assert_eq!(fake.responses, [("i".to_string(), "declined".to_string())]);
@@ -268,8 +270,11 @@ fn rsvp_from_the_details_panel() {
         app.view().iter().any(|r| r.id == "i" && r.declined),
         "list updated"
     );
+    // Declining again only changes the note; Esc keeps the answer as it is.
     press(&mut app, "x");
-    assert_eq!(app.status, "Already declined.");
+    app.handle_key(key(KeyCode::Esc));
+    assert_eq!(app.status, "Not declined.");
+    assert!(user_jobs(&mut app).is_empty());
     press(&mut app, "m");
     drive(&mut app, &mut fake);
     assert_eq!(app.status, "Maybe: Planning");

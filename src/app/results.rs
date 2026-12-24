@@ -204,12 +204,17 @@ impl App {
             JobResult::Responded {
                 cal,
                 status,
+                note,
                 result: Ok(ev),
             } => {
                 let row = self.make_row(&ev, &cal);
                 let mut msg = format!("{}: {}", response_word(&status), row.summary);
                 if !ev.recurrence.is_empty() {
                     msg.push_str(" (every occurrence)");
+                }
+                if note.is_some() {
+                    let who = ev.organizer_name().unwrap_or("the organizer");
+                    msg.push_str(&format!(", with your note for {who}"));
                 }
                 if status == "declined" {
                     msg.push_str(" — J and reminders will skip it.");
@@ -223,6 +228,28 @@ impl App {
                     d.row = row;
                 }
                 self.reload();
+            }
+            JobResult::Moved { result: Err(e), .. } => self.failed("move", &e),
+            JobResult::Moved {
+                cal,
+                result: Ok(ev),
+            } => {
+                let row = self.make_row(&ev, &cal);
+                let told = if ev.guest_emails().is_empty() {
+                    ""
+                } else {
+                    " Guests were told."
+                };
+                self.set_status(
+                    format!(
+                        "Moved \"{}\" to {}, {}.{told}",
+                        row.summary,
+                        day_word(row.day, self.today),
+                        row.time_display
+                    ),
+                    false,
+                );
+                self.open_saved(row.day, ev.id);
             }
             JobResult::Deleted { result: Err(e), .. } => self.failed("delete", &e),
             JobResult::Deleted {

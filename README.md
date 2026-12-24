@@ -30,6 +30,9 @@
 - 🚪 **Book a meeting room.** Type `conf` in Location, see which rooms are free then, pick one.
 - 🏝️ **Out of office, focus time, working location.** Pick the kind in the new-event form. Out of office and focus time decline clashing invitations for you.
 - 🌍 **A second time zone.** Set where your colleagues are, see their time beside yours, and type `9am LA` to book in theirs.
+- ↕️ **Move a meeting in two keys.** `m`, then `↓` for 15 minutes later or `→` for tomorrow. TCALI shows whether you're free then before you save, and tells the guests.
+- 🙅 **Decline with a note.** Tell the organizer why ("Out sick today") as you decline.
+- 📝 **Meeting notes.** `N` opens notes for a meeting in your own editor, already filled in with its time and guests. They stay on your computer, and a ✎ shows which meetings have them.
 - 📋 **Copy a meeting to another day.** `D`, type `fri 3pm`, save. Same guests, place and notes, with its own Meet link.
 - 🔔 **Desktop reminders** a few minutes before each meeting.
 - 🔒 **Private.** It talks only to Google. There is no server in between and no account to make.
@@ -167,6 +170,8 @@ Back in the terminal, your calendar loads. That's it 🎉 Press `?` at any time 
 | `n` | new event |
 | `a` | quick add in plain English: `Lunch with Sam tomorrow 1pm` |
 | `e` `d` | edit / delete |
+| `m` | move: `↑` `↓` 15 minutes, `←` `→` a day, `Enter` saves |
+| `N` | meeting notes in your editor |
 | `D` | duplicate: a new event like the selected one |
 | `w` | week view: the whole week as a grid |
 | `A` | agenda: the next two weeks |
@@ -241,6 +246,7 @@ TCALI connects only to Google, and everything it keeps stays in its folder on yo
 | `token.json` | your sign-in. **Never share this file.** |
 | `cache.json` | a saved copy of your events (plus the past year's guest lists and the meeting rooms it has seen, for picking them by name), so TCALI opens instantly and works offline |
 | `calendars.json`, `settings.toml` | your choices |
+| `notes/` | your meeting notes (`N`), one Markdown file per meeting. They never go to Google. |
 
 TCALI asks Google only for what it uses: your events, the list of your calendars, and when people and rooms are free. It can't change who your calendars are shared with or delete whole calendars.
 
